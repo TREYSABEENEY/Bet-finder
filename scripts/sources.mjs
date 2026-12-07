@@ -215,8 +215,10 @@ function parseSplitLines(lines, league) {
   let game = null, market = null;
   for (let i = 0; i < lines.length; i++) {
     const x = lines[i];
-    if (/\s@\s/.test(x) && x.length < 90) { game = x; continue; }
-    if (/^(moneyline|spread|total)$/i.test(x)) { market = x[0].toUpperCase() + x.slice(1).toLowerCase(); continue; }
+    // Title is "AWAY @ HOME", sometimes split as "AWAY @" + "HOME"
+    if (/\s@$/.test(x) && lines[i + 1] && lines[i + 1].length < 40) { game = `${x} ${lines[i + 1]}`; market = null; i++; continue; }
+    if (/\s@\s/.test(x) && x.length < 90) { game = x; market = null; continue; }
+    if (/^(moneyline|spread|total|puck line|run line)$/i.test(x)) { market = /line$/i.test(x) && !/^money/i.test(x) ? 'Spread' : x[0].toUpperCase() + x.slice(1).toLowerCase(); continue; }
     // selection, odds, then two percentages (possibly with labels in between)
     const odd = lines[i + 1];
     if (!game || !market || !/^[+-]?\d{3,5}$/.test(odd || '')) continue;

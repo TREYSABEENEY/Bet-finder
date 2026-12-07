@@ -256,6 +256,19 @@ const starters = (list) => (S.bench ? list : list.filter((p) => p.role !== 'benc
 const byEdge = (list) => list.filter((p) => edgeOf(p)).sort((a, b) => edgeOf(b).edge - edgeOf(a).edge);
 const seg = (name, items, cur) => `<div class="chips seg">${items.map(([k, label]) => `<button data-${name}="${esc(k)}" class="${k === cur ? 'on' : ''}">${esc(label)}</button>`).join('')}</div>`;
 
+// Public (share of bets) vs Money (share of dollars) for one market, both sides.
+function splitBlock(g, market, compact = false) {
+  const rs = (g.splits || []).filter((r) => r.market === market);
+  if (rs.length < 2) return '';
+  const [a, b] = rs;
+  const bar = (label, x, y, cls) => `<div class="sbar"><span class="slabel">${label}</span><div class="meter2"><i class="${cls}" style="width:${x}%"></i></div><span class="sval">${x}% / ${y}%</span></div>`;
+  return `<div class="splitblk ${compact ? 'compact' : ''}">
+    <div class="between small"><b style="color:var(--text)">${esc(a.side)}</b>${compact ? `<span>${esc(market)}</span>` : ''}<b style="color:var(--text)">${esc(b.side)}</b></div>
+    ${bar('Public (bets)', a.betsPct, b.betsPct, 'pub')}
+    ${bar('Money', a.handlePct, b.handlePct, 'mon')}
+  </div>`;
+}
+
 function moneySignals(g) {
   const out = [];
   for (const r of g.splits || []) {
@@ -294,6 +307,7 @@ function gameCard(g) {
       <div class="small" style="text-align:right"><span class="tag">${esc(g.league)}</span><br>${live ? `<span class="tag good" style="margin-top:4px;display:inline-block">LIVE</span><br>${esc(g.statusText || '')}` : when(g)}</div>
     </div>
     ${lineText(g)}
+    ${(g.splits || []).length ? splitBlock(g, g.league === 'NFL' ? 'Spread' : 'Moneyline', true) : '<div class="small" style="margin-top:6px">Public / Money: DraftKings hasn\'t posted splits for this game yet.</div>'}
     <div class="tags">
       <span class="tag ${best.length ? 'good' : ''}">${best.length} ${live ? 'live ' : ''}best bets</span>
       <span class="tag">${props.filter(available).length} props</span>
@@ -338,7 +352,7 @@ function viewGame(id) {
     </div>
     <div style="margin-top:8px">${lineText(g)}</div>
   </div>`;
-  h += seg('gsec', [['best', `Best Bets (${best.length})`], ['players', 'Players & Props'], ['teams', 'Team Stats'], ['money', 'Money'], ['injuries', 'Injuries']], gameSection);
+  h += seg('gsec', [['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['players', 'Players & Props'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], gameSection);
 
   if (gameSection === 'best') {
     if (g.state === 'in') {
@@ -379,10 +393,17 @@ function viewGame(id) {
   } else if (gameSection === 'teams') {
     h += teamCompare(g);
   } else if (gameSection === 'money') {
-    h += `<div class="note"><b>Bets %</b> = share of tickets. <b>Money %</b> = share of dollars. Money well above bets means bigger, often sharper bettors.</div>`;
+    h += `<div class="note"><b>Public (bets)</b> = share of tickets at DraftKings. <b>Money</b> = share of dollars. When Money is well above Public on a side, bigger (often sharper) bettors are on it.</div>`;
+    if (!(g.splits || []).length) h += '<div class="empty">DraftKings hasn\'t posted public and money splits for this game yet. They usually appear a day or two before the game.</div>';
+    for (const m of ['Moneyline', 'Spread', 'Total']) {
+      const blk = splitBlock(g, m);
+      if (blk) {
+        const rs = g.splits.filter((r) => r.market === m);
+        h += `<h3>${m}</h3><div class="card">${blk}<div class="small" style="margin-top:6px">${rs.map((r) => `${esc(r.side)} ${odds(r.odds)}${r.open != null && r.open !== r.odds ? ` (was ${odds(r.open)})` : ''}`).join(' · ')}</div></div>`;
+      }
+    }
     const sigs = moneySignals(g);
     if (sigs.length) h += '<h3>Signals</h3>' + sigs.sort((a, b) => b.w - a.w).map((f) => signalCard(f, false)).join('');
-    h += (g.splits || []).length ? `<div class="card"><table><tr><th>Market</th><th>Side</th><th class="num">Bets</th><th class="num">Money</th></tr>${g.splits.map((r) => `<tr><td>${esc(r.market)}</td><td>${esc(r.side)} <span class="small">${odds(r.odds)}${r.open != null && r.open !== r.odds ? ` (open ${odds(r.open)})` : ''}</span></td><td class="num">${r.betsPct}%</td><td class="num">${r.handlePct}%</td></tr>`).join('')}</table></div>` : '<div class="empty">No betting splits posted for this game yet.</div>';
   } else if (gameSection === 'injuries') {
     for (const side of ['away', 'home']) {
       const list = (D.injuries || []).filter((i) => i.league === g.league && i.team === g[side].name);

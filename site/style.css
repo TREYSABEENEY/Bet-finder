@@ -97,3 +97,10 @@ body.ingame .seg { top: 62px; }
 .livecard { border-color: rgba(46,204,113,.5); }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--green); margin-right: 7px; animation: pulse 1.4s infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
+.splitblk { margin-top: 8px; }
+.splitblk.compact { background: #12151b; border-radius: 10px; padding: 8px 10px; }
+.sbar { display: grid; grid-template-columns: 86px 1fr 66px; align-items: center; gap: 8px; margin-top: 5px; font-size: 12px; color: var(--dim); }
+.sval { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+.meter2 { height: 8px; background: #3a3f4b; border-radius: 4px; overflow: hidden; }
+.meter2 i { display: block; height: 100%; }
+.meter2 i.pub { background: var(--blue); } .meter2 i.mon { background: var(--green); }

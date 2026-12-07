@@ -232,7 +232,7 @@ for (const g of games) {
   const f = firstToday(`G|${g.id}`);
   g.open = f ? { spread: f[1], total: f[2] } : null;
   const nick = (n = '') => n.split(' ').slice(-1)[0];
-  g.splits = splits.rows.filter((r) => r.game.includes(nick(g.home.name)) && r.game.includes(nick(g.away.name)))
+  g.splits = splits.rows.filter((r) => r.league === g.league && r.game.includes(nick(g.home.name)) && r.game.includes(nick(g.away.name)))
     .map((r) => ({ ...r, open: firstToday(`S|${r.game}|${r.market}|${r.side}`)?.[1] ?? null }));
 }
 
