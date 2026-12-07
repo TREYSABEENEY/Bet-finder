@@ -149,6 +149,7 @@ const STAT_ALIASES = {
   pass_att: ['pass attempts', 'passing attempts'],
   pass_cmp: ['pass completions', 'passing completions', 'completions'],
   ints: ['int thrown', 'interceptions thrown', 'interceptions', 'passing interceptions'],
+  tackles: ['tackles plus assists', 'tackles assists'], solo_tkl: ['tackles'], sacks: ['sacks'],
   kick_pts: ['kicking points'], xp: ['extra points made'], fg: ['field goals made'],
   rush_yds: ['rush yards', 'rushing yards'],
   rush_att: ['rush attempts', 'rushing attempts', 'carries'],
@@ -182,5 +183,5 @@ export const STAT_LABEL = {
   threes: '3-PT Made', stl: 'Steals', blk: 'Blocks', stocks: 'Blks+Stls', tov: 'Turnovers',
   pass_yds: 'Pass Yards', pass_td: 'Pass TDs', pass_att: 'Pass Attempts', pass_cmp: 'Completions', ints: 'INTs',
   rush_yds: 'Rush Yards', pass_rush_yds: 'Pass+Rush Yards', rush_att: 'Rush Attempts', rec_yds: 'Receiving Yards', rec: 'Receptions', rush_rec_yds: 'Rush+Rec Yards',
-  sog: 'Shots on Goal', kick_pts: 'Kicking Points', xp: 'Extra Points', fg: 'Field Goals', saves: 'Goalie Saves', goals: 'Goals', hits: 'Hits', nhl_blk: 'Blocked Shots',
+  sog: 'Shots on Goal', kick_pts: 'Kicking Points', tackles: 'Tackles+Assists', solo_tkl: 'Tackles', sacks: 'Sacks', xp: 'Extra Points', fg: 'Field Goals', saves: 'Goalie Saves', goals: 'Goals', hits: 'Hits', nhl_blk: 'Blocked Shots',
 };

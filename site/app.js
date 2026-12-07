@@ -220,7 +220,7 @@ function viewSlip(all) {
 // ---------- Categories ----------
 const CATS = [
   ['Points', ['pts', 'goals']], ['Rebounds', ['reb']], ['Assists', ['ast']], ['Threes', ['threes']],
-  ['Combos', ['pra', 'pr', 'pa', 'ra']], ['Defense', ['stl', 'blk', 'stocks', 'tov']],
+  ['Combos', ['pra', 'pr', 'pa', 'ra']], ['Defense', ['stl', 'blk', 'stocks', 'tov', 'tackles', 'solo_tkl', 'sacks']],
   ['Passing', ['pass_yds', 'pass_td', 'pass_att', 'pass_cmp', 'ints', 'pass_rush_yds']], ['Rushing', ['rush_yds', 'rush_att', 'rush_rec_yds']],
   ['Receiving', ['rec_yds', 'rec']], ['Shots', ['sog', 'hits', 'nhl_blk']], ['Goalie', ['saves']], ['Kicking', ['kick_pts', 'xp', 'fg']],
 ];
