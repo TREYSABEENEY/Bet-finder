@@ -271,4 +271,5 @@ writeJSON(path.join(DATA, 'cache', 'athletes.json'), names);
 
 console.log(`Games ${games.length} | DraftKings props ${dkProps.length} | PrizePicks lines ${ppLines.length} | matched ${props.filter((p) => p.pp).length} | with hit rates ${props.filter((p) => p.hits).length} | injuries ${injuries.length} | splits rows ${splits.rows.length} | credits left ${state.creditsLeft ?? '?'}`);
 console.log('Unknown stat names:', JSON.stringify(unknown));
+console.log('Sample players:', props.slice(0, 5).map((p) => `${p.player} (${p.team}, ${p.role})`).join(', '));
 for (const s of families) console.log(`${s.ok ? 'OK  ' : 'FAIL'} ${s.name} (${s.count} calls, ${s.fails} failed) ${s.fails ? s.status : ''}`);
