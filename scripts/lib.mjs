@@ -1,0 +1,184 @@
+// Shared helpers for the data job. No outside packages needed.
+
+export const UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+// Every source we try gets a line in the "sources" report the app shows,
+// so you can always see what worked and what failed on the last run.
+export const sourceLog = [];
+
+export async function getText(url, { name, headers = {}, timeout = 20000 } = {}) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    const r = await fetch(url, {
+      headers: { 'User-Agent': UA, Accept: 'application/json, text/html;q=0.9, */*;q=0.8', ...headers },
+      signal: ctrl.signal,
+    });
+    const text = await r.text();
+    if (name) sourceLog.push({ name, ok: r.ok, status: r.status, at: new Date().toISOString() });
+    if (!r.ok) return null;
+    return text;
+  } catch (e) {
+    if (name) sourceLog.push({ name, ok: false, status: String(e.message || e), at: new Date().toISOString() });
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+export async function getJSON(url, opts) {
+  const text = await getText(url, opts);
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    if (opts?.name) {
+      const last = sourceLog[sourceLog.length - 1];
+      if (last) { last.ok = false; last.status = 'not JSON'; }
+    }
+    return null;
+  }
+}
+
+// Run async jobs with a limit on how many go at once (be polite to free sources).
+export async function pool(items, limit, fn) {
+  const out = new Array(items.length);
+  let i = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (i < items.length) {
+      const idx = i++;
+      try { out[idx] = await fn(items[idx], idx); } catch { out[idx] = null; }
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+// "Luka Dončić Jr." -> "luka doncic"
+export function normName(s = '') {
+  return s
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[.'’]/g, '')
+    .replace(/\b(jr|sr|ii|iii|iv|v)\b/g, '')
+    .replace(/[^a-z ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// ---------- Odds math ----------
+
+export function americanToProb(a) {
+  a = Number(a);
+  if (!Number.isFinite(a) || a === 0) return null;
+  return a > 0 ? 100 / (a + 100) : -a / (-a + 100);
+}
+
+export function parseAmerican(s) {
+  if (s == null) return null;
+  const n = Number(String(s).replace('−', '-').replace('+', ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+// Remove the sportsbook's cut from a two-sided market. Returns fair chance of side A.
+export function devig(oddsA, oddsB) {
+  const a = americanToProb(oddsA);
+  const b = americanToProb(oddsB);
+  if (a == null || b == null) return null;
+  return a / (a + b);
+}
+
+// Standard normal helpers, used to estimate a fair chance at a slightly different line.
+export function normCdf(x) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = 0.3989423 * Math.exp((-x * x) / 2);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return x > 0 ? 1 - p : p;
+}
+export function normInv(p) {
+  // Acklam's approximation
+  const a = [-39.6968302866538, 220.946098424521, -275.928510446969, 138.357751867269, -30.6647980661472, 2.50662827745924];
+  const b = [-54.4760987982241, 161.585836858041, -155.698979859887, 66.8013118877197, -13.2806815528857];
+  const c = [-0.00778489400243029, -0.322396458041136, -2.40075827716184, -2.54973253934373, 4.37466414146497, 2.93816398269878];
+  const d = [0.00778469570904146, 0.32246712907004, 2.445134137143, 3.75440866190742];
+  const pl = 0.02425;
+  if (p <= 0) return -Infinity;
+  if (p >= 1) return Infinity;
+  let q, r;
+  if (p < pl) {
+    q = Math.sqrt(-2 * Math.log(p));
+    return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+  }
+  if (p > 1 - pl) {
+    q = Math.sqrt(-2 * Math.log(1 - p));
+    return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+  }
+  q = p - 0.5;
+  r = q * q;
+  return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+}
+
+// Fair chance of going OVER `target`, given the book's fair over chance at `bookLine`.
+// Uses a rough spread for the stat (bigger numbers swing more).
+export function overProbAtLine(pOverAtBook, bookLine, target, code = '') {
+  if (pOverAtBook == null) return null;
+  if (bookLine === target) return pOverAtBook;
+  const sd = code.includes('yds') ? 0.28 * bookLine + 5 : Math.max(0.7, 1.25 * Math.sqrt(Math.max(bookLine, 0.5)));
+  const mu = bookLine - sd * normInv(1 - pOverAtBook);
+  return 1 - normCdf((target - mu) / sd);
+}
+
+// ---------- Stat names ----------
+// Every source spells stats differently. We turn them all into one short code.
+const STAT_ALIASES = {
+  pts: ['points', 'player points', 'pts'],
+  reb: ['rebounds', 'player rebounds', 'rebs', 'reb', 'total rebounds'],
+  ast: ['assists', 'player assists', 'asts', 'ast'],
+  pra: ['pts rebs asts', 'points rebounds assists', 'pts reb ast', 'pra', 'points rebounds and assists', 'points + rebounds + assists'],
+  pr: ['pts rebs', 'points rebounds', 'points + rebounds'],
+  pa: ['pts asts', 'points assists', 'points + assists'],
+  ra: ['rebs asts', 'rebounds assists', 'rebounds + assists'],
+  threes: ['3 pt made', '3pt made', 'threes', 'three pointers made', '3 pointers made', 'threes made', '3 point field goals made'],
+  stl: ['steals'],
+  blk: ['blocked shots nba', 'blocks'],
+  stocks: ['blks stls', 'blocks steals', 'steals blocks', 'steals + blocks', 'blocks + steals'],
+  tov: ['turnovers'],
+  pass_yds: ['pass yards', 'passing yards'],
+  pass_td: ['pass tds', 'passing touchdowns', 'passing tds'],
+  pass_att: ['pass attempts', 'passing attempts'],
+  pass_cmp: ['pass completions', 'passing completions', 'completions'],
+  ints: ['int thrown', 'interceptions thrown', 'interceptions'],
+  rush_yds: ['rush yards', 'rushing yards'],
+  rush_att: ['rush attempts', 'rushing attempts', 'carries'],
+  rec_yds: ['receiving yards', 'rec yards'],
+  rec: ['receptions'],
+  rush_rec_yds: ['rush rec yds', 'rushing receiving yards', 'rush + rec yards', 'rushing + receiving yards'],
+  sog: ['shots on goal', 'shots', 'player shots on goal'],
+  saves: ['goalie saves', 'saves'],
+  goals: ['goals', 'player goals'],
+  hits: ['hits'],
+  nhl_blk: ['blocked shots'],
+};
+const ALIAS_LOOKUP = new Map();
+for (const [code, list] of Object.entries(STAT_ALIASES)) for (const a of list) ALIAS_LOOKUP.set(a, code);
+
+export function statCode(raw, league) {
+  if (!raw) return null;
+  let s = String(raw).toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[+\-_/]/g, ' ').replace(/o\/u|over\/under/g, '')
+    .replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (league === 'NBA' && s === 'blocked shots') return 'blk';
+  if (ALIAS_LOOKUP.has(s)) return ALIAS_LOOKUP.get(s);
+  // Try again without a leading "player"
+  s = s.replace(/^player /, '');
+  if (ALIAS_LOOKUP.has(s)) return ALIAS_LOOKUP.get(s);
+  return null;
+}
+
+export const STAT_LABEL = {
+  pts: 'Points', reb: 'Rebounds', ast: 'Assists', pra: 'Pts+Rebs+Asts', pr: 'Pts+Rebs', pa: 'Pts+Asts', ra: 'Rebs+Asts',
+  threes: '3-PT Made', stl: 'Steals', blk: 'Blocks', stocks: 'Blks+Stls', tov: 'Turnovers',
+  pass_yds: 'Pass Yards', pass_td: 'Pass TDs', pass_att: 'Pass Attempts', pass_cmp: 'Completions', ints: 'INTs',
+  rush_yds: 'Rush Yards', rush_att: 'Rush Attempts', rec_yds: 'Receiving Yards', rec: 'Receptions', rush_rec_yds: 'Rush+Rec Yards',
+  sog: 'Shots on Goal', saves: 'Goalie Saves', goals: 'Goals', hits: 'Hits', nhl_blk: 'Blocked Shots',
+};

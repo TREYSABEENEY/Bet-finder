@@ -1,0 +1,67 @@
+# Pulls fresh data every 30 minutes and publishes the website. Free on public repos.
+name: Update data and publish site
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Keeps history (for line movement) and cached game logs between runs.
+      - name: Restore saved data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: betdata-${{ github.run_id }}
+          restore-keys: betdata-
+
+      - name: Pull fresh data
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+        run: node scripts/fetch.mjs
+
+      - name: Save data for next run
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: betdata-${{ github.run_id }}
+
+      - name: Keep debug files with the run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug
+          path: data/debug
+          retention-days: 3
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
