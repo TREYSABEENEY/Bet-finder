@@ -1,9 +1,9 @@
-# Pulls fresh data every 30 minutes and publishes the website. Free on public repos.
+# Pulls fresh data every 10 minutes and publishes the website. Free on public repos.
 name: Update data and publish site
 
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '*/10 * * * *'
   push:
     branches: [main]
   workflow_dispatch:

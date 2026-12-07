@@ -1,5 +1,6 @@
 // Each function here pulls one free data source and returns clean, simple objects.
-import { getJSON, getText, parseAmerican, devig, normName, statCode, pool } from './lib.mjs';
+import { getJSON, getText, parseAmerican, devig, normName, statCode, pool, sourceLog } from './lib.mjs';
+const sourceLogPush = (name, ok, status) => sourceLog.push({ name, ok, status, at: new Date().toISOString() });
 
 export const LEAGUES = {
   NBA: { espn: 'basketball/nba', pp: 7, dk: 42648, odds: 'basketball_nba' },
@@ -68,141 +69,149 @@ export async function espnInjuries(league) {
   return out;
 }
 
-// ---------------- PrizePicks board (unofficial public feed) ----------------
-export async function prizePicks(league) {
-  const L = LEAGUES[league];
-  const url = `https://api.prizepicks.com/projections?league_id=${L.pp}&per_page=1000&single_stat=true&game_mode=pickem`;
-  const j = await getJSON(url, {
-    name: `PrizePicks ${league}`,
-    headers: { Referer: 'https://app.prizepicks.com/', Origin: 'https://app.prizepicks.com' },
-  });
-  if (!j) return { props: [], unknownStats: [] };
-  const players = new Map();
-  for (const inc of j.included || []) {
-    if (inc.type === 'new_player') players.set(inc.id, inc.attributes || {});
-  }
+// ---------------- DraftKings player props, via ESPN (ESPN shows DraftKings odds, provider 100) ----------------
+// Each prop comes as two items in a row: Over first, then Under (checked against The Odds API on 2026-12-07).
+const SPORT_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl' };
+export async function espnDraftKingsProps(league, gameIds) {
   const unknownStats = new Set();
   const props = [];
-  for (const d of j.data || []) {
-    const a = d.attributes || {};
-    const pid = d.relationships?.new_player?.data?.id;
-    const p = players.get(pid) || {};
-    const code = statCode(a.stat_type, league);
-    if (!code) { unknownStats.add(a.stat_type); continue; }
-    const name = p.display_name || p.name;
-    props.push({
-      source: 'PP',
-      league,
-      player: name,
-      key: normName(name),
-      team: p.team,
-      pos: p.position,
-      opp: a.description,
-      stat: code,
-      statRaw: a.stat_type,
-      line: Number(a.line_score),
-      type: a.odds_type || 'standard', // standard, goblin, demon
-      start: a.start_time,
-      isLive: !!a.is_live,
-    });
-  }
+  await pool(gameIds, 4, async (gid) => {
+    const items = [];
+    for (let page = 1; page <= 4; page++) {
+      const j = await getJSON(`https://sports.core.api.espn.com/v2/sports/${SPORT_PATH[league]}/events/${gid}/competitions/${gid}/odds/100/propBets?limit=1000&page=${page}`,
+        { name: `DraftKings props via ESPN ${league}` });
+      if (!j) break;
+      items.push(...(j.items || []));
+      if (page >= (j.pageCount || 1)) break;
+    }
+    for (let i = 0; i + 1 < items.length; i++) {
+      const o = items[i], u = items[i + 1];
+      const tn = o.type?.name || '';
+      if (/milestone|double|first|1st|2nd|3rd|4th|half|quarter|team|overtime|moneyline|spread|scorer/i.test(tn)) continue;
+      const aid = o.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1];
+      const uid = u.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1];
+      const line = o.current?.target?.value ?? Number(o.odds?.total?.value);
+      const uline = u.current?.target?.value ?? Number(u.odds?.total?.value);
+      if (!aid || aid !== uid || u.type?.name !== tn || line !== uline) continue;
+      i++; // consumed the pair
+      const code = statCode(tn.replace(/^total /i, '').replace(/,/g, ' ').replace(/\band\b/gi, ' '), league);
+      if (!code) { unknownStats.add(tn); continue; }
+      const over = parseAmerican(o.odds?.american?.value), under = parseAmerican(u.odds?.american?.value);
+      const overOpen = parseAmerican(o.odds?.american?.open), underOpen = parseAmerican(u.odds?.american?.open);
+      props.push({
+        league, gameId: String(gid), athleteId: aid, stat: code, line, over, under,
+        fairOver: devig(over, under),
+        openLine: o.open?.target?.value ?? Number(o.odds?.total?.open),
+        openFairOver: devig(overOpen, underOpen),
+        updated: o.lastUpdated,
+      });
+    }
+  });
   return { props, unknownStats: [...unknownStats] };
 }
 
-// ---------------- DraftKings player props (public sportsbook feed) ----------------
-const DK_BASE = 'https://sportsbook-nash.draftkings.com/api/sportscontent/dkusoh/v1/leagues';
-const PROP_CAT = /player|passing|rushing|receiving|td scorer|goalie|shots|points|rebounds|assists|threes|combos|defense/i;
-
-function dkSelections(j) {
-  // Turn the feed's events/markets/selections into over/under pairs.
-  const events = new Map((j.events || []).map((e) => [String(e.id), e]));
-  const markets = new Map((j.markets || []).map((m) => [String(m.id), m]));
-  const pairs = new Map();
-  for (const s of j.selections || []) {
-    const label = String(s.label || s.outcomeType || '').toLowerCase();
-    if (label !== 'over' && label !== 'under') continue;
-    const m = markets.get(String(s.marketId));
-    if (!m) continue;
-    const player = (s.participants || []).find((p) => (p.type || '').toLowerCase() === 'player')?.name
-      || (s.participants || [])[0]?.name;
-    if (!player || s.points == null) continue;
-    const k = `${m.id}|${s.points}`;
-    const row = pairs.get(k) || { market: m, player, line: Number(s.points), event: events.get(String(m.eventId)) };
-    row[label] = parseAmerican(s.displayOdds?.american ?? s.odds?.american ?? s.americanOdds);
-    pairs.set(k, row);
-  }
-  return [...pairs.values()];
+export async function espnAthleteName(league, id) {
+  const j = await getJSON(`https://sports.core.api.espn.com/v2/sports/${SPORT_PATH[league]}/athletes/${id}`);
+  return j ? { name: j.displayName, team: null } : null;
 }
 
-export async function draftKingsProps(league) {
+// ---------------- PrizePicks lines, via The Odds API (official API, costs 1 credit per game per market) ----------------
+export const PP_MARKETS = {
+  NBA: ['player_points'],
+  NFL: ['player_pass_yds', 'player_reception_yds'],
+  NHL: [],
+};
+const ODDS_MARKET_STAT = {
+  player_points: 'pts', player_rebounds: 'reb', player_assists: 'ast', player_threes: 'threes', player_points_rebounds_assists: 'pra',
+  player_pass_yds: 'pass_yds', player_reception_yds: 'rec_yds', player_rush_yds: 'rush_yds', player_receptions: 'rec',
+  player_shots_on_goal: 'sog', player_goals: 'goals',
+};
+export async function oddsApiPrizePicks(league, apiKey, maxCredits) {
+  const markets = PP_MARKETS[league] || [];
+  if (!apiKey || !markets.length) return { lines: [], spent: 0, remaining: null };
   const L = LEAGUES[league];
-  const root = await getJSON(`${DK_BASE}/${L.dk}`, { name: `DraftKings ${league} menu` });
-  if (!root) return { props: [], unknownStats: [] };
-  const subs = (root.subcategories || []).filter((s) => {
-    const cat = (root.categories || []).find((c) => c.id === s.categoryId);
-    return PROP_CAT.test(cat?.name || '') && /o\/u|over|under|yards|points|rebounds|assists|threes|shots|saves|receptions/i.test(s.name || '');
-  });
-  const unknownStats = new Set();
-  const props = [];
-  const results = await pool(subs.slice(0, 40), 4, (s) =>
-    getJSON(`${DK_BASE}/${L.dk}/categories/${s.categoryId}/subcategories/${s.id}`, { name: `DraftKings ${league} ${s.name}` }));
-  for (const j of results) {
-    if (!j) continue;
-    for (const row of dkSelections(j)) {
-      if (row.over == null || row.under == null) continue;
-      const rawStat = row.market.marketType?.name || row.market.name?.replace(row.player, '') || '';
-      const code = statCode(rawStat.replace(/o\/u/i, ''), league);
-      if (!code) { unknownStats.add(rawStat); continue; }
-      props.push({
-        source: 'DK',
-        league,
-        player: row.player,
-        key: normName(row.player),
-        stat: code,
-        line: row.line,
-        over: row.over,
-        under: row.under,
-        fairOver: devig(row.over, row.under),
-        event: row.event?.name,
-        start: row.event?.startEventDate,
-      });
+  const evs = await getJSON(`https://api.the-odds-api.com/v4/sports/${L.odds}/events?apiKey=${encodeURIComponent(apiKey)}`, { name: `The Odds API ${league} events` });
+  if (!Array.isArray(evs)) return { lines: [], spent: 0, remaining: null };
+  const soon = evs.filter((e) => new Date(e.commence_time) - Date.now() < 30 * 3600e3 && new Date(e.commence_time) > Date.now());
+  const lines = [];
+  let spent = 0, remaining = null;
+  for (const e of soon) {
+    if (spent + markets.length > maxCredits) break;
+    const url = `https://api.the-odds-api.com/v4/sports/${L.odds}/events/${e.id}/odds?apiKey=${encodeURIComponent(apiKey)}&markets=${markets.join(',')}&bookmakers=prizepicks&oddsFormat=american`;
+    const r = await fetch(url).catch(() => null);
+    if (!r || !r.ok) { sourceLogPush(`PrizePicks via The Odds API ${league}`, false, r ? r.status : 'network'); continue; }
+    remaining = Number(r.headers.get('x-requests-remaining'));
+    spent += Number(r.headers.get('x-requests-last') || markets.length);
+    const j = await r.json();
+    sourceLogPush(`PrizePicks via The Odds API ${league}`, true, 200);
+    for (const b of j.bookmakers || []) for (const m of b.markets || []) for (const o of m.outcomes || []) {
+      if (o.name !== 'Over') continue;
+      lines.push({ league, player: o.description, key: normName(o.description), stat: ODDS_MARKET_STAT[m.key], line: o.point, home: e.home_team, away: e.away_team });
     }
   }
-  // Keep only the main line per player+stat (the one closest to even odds).
-  const best = new Map();
-  for (const p of props) {
-    const k = `${p.key}|${p.stat}`;
-    const cur = best.get(k);
-    if (!cur || Math.abs(p.fairOver - 0.5) < Math.abs(cur.fairOver - 0.5)) best.set(k, p);
-  }
-  return { props: [...best.values()], unknownStats: [...unknownStats] };
+  return { lines, spent, remaining };
 }
 
 // ---------------- DraftKings public betting splits ----------------
 // DraftKings publishes % of bets and % of money (handle) per game. We read the page text.
 export async function draftKingsSplits() {
-  const html = await getText('https://dknetwork.draftkings.com/draftkings-sportsbook-betting-splits/', { name: 'DraftKings betting splits' });
-  if (!html) return { rows: [], raw: null };
-  const text = html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, '\n')
-    .replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/&#8722;|&minus;/g, '-')
-    .split('\n').map((s) => s.trim()).filter(Boolean);
-  // Pattern on the page: <selection> <odds> <handle%> <bets%>, grouped under a game title "AWAY @ HOME"
+  const pages = [
+    ['NBA', 42648, 'today'], ['NBA', 42648, 'tomorrow'], ['NHL', 42133, 'today'], ['NHL', 42133, 'tomorrow'], ['NFL', 88808, 'n7days'],
+  ];
   const rows = [];
-  let game = null, market = null;
-  for (let i = 0; i < text.length; i++) {
-    const t = text[i];
-    if (/ @ /.test(t) && t.length < 80) { game = t; continue; }
-    if (/^(Moneyline|Spread|Total)$/i.test(t)) { market = t; continue; }
-    const h = text[i + 2], b = text[i + 3];
-    if (game && market && /^[+\-−]?\d{3,4}$/.test(text[i + 1] || '') && /^\d{1,3}%$/.test(h || '') && /^\d{1,3}%$/.test(b || '')) {
-      rows.push({ game, market, side: t, odds: parseAmerican(text[i + 1]), handlePct: parseInt(h), betsPct: parseInt(b) });
-      i += 3;
+  let raw = null, sample = null;
+  for (const [lg, eg, date] of pages) {
+    for (let page = 1; page <= 3; page++) {
+      const html = await getText(`https://dknetwork.draftkings.com/draftkings-sportsbook-betting-splits/?tb_eg=${eg}&tb_edate=${date}&tb_emt=0&tb_page=${page}`, { name: 'DraftKings betting splits page' });
+      if (!html) break;
+      raw ||= html;
+      const lines = htmlToLines(html);
+      if (!sample) {
+        const i = lines.findIndex((l) => /^\d{1,3}%$/.test(l));
+        sample = lines.slice(Math.max(0, i - 40), i + 60);
+      }
+      const got = parseSplitLines(lines, lg);
+      rows.push(...got);
+      if (!got.length || !html.includes(`tb_page=${page + 1}`)) break;
     }
   }
-  return { rows, raw: html.length > 400000 ? html.slice(0, 400000) : html };
+  // de-duplicate
+  const seen = new Set();
+  const uniq = rows.filter((r) => { const k = `${r.game}|${r.market}|${r.side}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  return { rows: uniq, raw, sample };
+}
+
+function htmlToLines(html) {
+  const body = html.slice(Math.max(0, html.indexOf('<main')));
+  return body
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<[^>]+>/g, '\n')
+    .replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/&#8722;|&minus;|−/g, '-').replace(/&#43;/g, '+').replace(/&#0?39;/g, "'")
+    .split('\n').map((x) => x.trim()).filter(Boolean);
+}
+
+// Reads the table text. Each game block has a title with "@" and rows of: market, selection, odds, handle %, bets %.
+function parseSplitLines(lines, league) {
+  const rows = [];
+  let game = null, market = null;
+  for (let i = 0; i < lines.length; i++) {
+    const x = lines[i];
+    if (/\s@\s/.test(x) && x.length < 90) { game = x; continue; }
+    if (/^(moneyline|spread|total)$/i.test(x)) { market = x[0].toUpperCase() + x.slice(1).toLowerCase(); continue; }
+    // selection, odds, then two percentages (possibly with labels in between)
+    const odd = lines[i + 1];
+    if (!game || !market || !/^[+-]?\d{3,5}$/.test(odd || '')) continue;
+    const pcts = [];
+    for (let j = i + 2; j < Math.min(lines.length, i + 8) && pcts.length < 2; j++) {
+      const m = lines[j].match(/^(\d{1,3})%$/);
+      if (m) pcts.push(Number(m[1]));
+    }
+    if (pcts.length < 2) continue;
+    rows.push({ league, game, market, side: x, odds: parseAmerican(odd), handlePct: pcts[0], betsPct: pcts[1] });
+  }
+  return rows;
 }
 
 // ---------------- The Odds API (backup DraftKings game lines, uses free credits) ----------------
@@ -235,7 +244,7 @@ export async function espnRosterIndex(league) {
   await pool(list, 6, async (t) => {
     const r = await getJSON(`https://site.api.espn.com/apis/site/v2/sports/${L.espn}/teams/${t.id}/roster`);
     const athletes = (r?.athletes || []).flatMap((a) => (a.items ? a.items : [a]));
-    for (const a of athletes) index[normName(a.displayName || a.fullName)] = { id: a.id, team: t.abbreviation, pos: a.position?.abbreviation };
+    for (const a of athletes) index[normName(a.displayName || a.fullName)] = { id: a.id, name: a.displayName || a.fullName, team: t.abbreviation, pos: a.position?.abbreviation };
   });
   return index;
 }
