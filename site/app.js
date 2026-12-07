@@ -231,6 +231,15 @@ let gameSection = 'best';
 const route = () => { const m = location.hash.match(/^#game\/(.+)$/); return m ? { game: decodeURIComponent(m[1]) } : {}; };
 
 // One compact line per prop; tap to open the full card.
+// ---------- Favorites and photos ----------
+let favs = new Set(JSON.parse(localStorage.getItem('bf.favs') || '[]'));
+const saveFavs = () => localStorage.setItem('bf.favs', JSON.stringify([...favs]));
+const favKey = (p) => `${p.league}|${p.athleteId}`;
+const isFav = (p) => favs.has(favKey(p));
+const starBtn = (p) => `<button class="star ${isFav(p) ? 'on' : ''}" data-fav="${esc(favKey(p))}" aria-label="Favorite">${isFav(p) ? '★' : '☆'}</button>`;
+const headshot = (p, cls = 'hs') => p.athleteId ? `<img class="${cls}" loading="lazy" alt="" src="https://a.espncdn.com/i/headshots/${p.league.toLowerCase()}/players/full/${esc(p.athleteId)}.png" onerror="this.style.visibility='hidden'">` : '';
+const edgeBadge = (e) => !e ? '<span class="eb none">–</span>' : `<span class="eb ${e.edge >= 0.04 ? 'strong' : e.edge > 0 ? 'slight' : 'none'}">${e.edge > 0 ? '+' : ''}${(e.edge * 100).toFixed(1)}%</span>`;
+
 function propRow(p, { showGame = false, statFirst = false } = {}) {
   const e = edgeOf(p);
   const id = pid(p);
@@ -238,17 +247,19 @@ function propRow(p, { showGame = false, statFirst = false } = {}) {
   const g = showGame ? gameById(p.gameId) : null;
   const l10 = p.hits?.last10?.length ? p.hits.last10.filter((v) => v > lineOf(p)).length + '/' + p.hits.last10.length : '–';
   return `<div class="prow ${open ? 'open' : ''}" data-open="${esc(id)}">
+    ${statFirst ? '' : headshot(p)}
     <div class="pmain">
       <div class="pname">${statFirst ? `${esc(p.statLabel)} ${e ? e.line : p.dk.line}` : esc(p.player)}${p.injury ? ' <span class="red">⚠</span>' : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
       <div class="small">${statFirst ? `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}` : `${esc(p.statLabel)} ${e ? e.line : p.dk.line}`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
     </div>
     <div class="pnums">
-      <span class="pill ${e?.side === 'Under' ? 'under' : 'over'}">${e?.side === 'Under' ? 'LESS' : 'MORE'}</span>
-      <div class="small"><b class="${e && e.edge > 0 ? 'green' : 'red'}">${e ? pct(e.prob) : '–'}</b>${e ? ` · ${e.edge > 0 ? '+' : ''}${(e.edge * 100).toFixed(1)}` : ''}</div>
+      <span class="pill ${e?.side === 'Under' ? 'under' : 'over'}">${e?.side === 'Under' ? 'LESS' : 'MORE'} ${e ? pct(e.prob) : ''}</span>
+      ${edgeBadge(e)}
     </div>
+    ${statFirst ? '' : starBtn(p)}
   </div>${open ? `<div class="pexpand">${propCard(p)}</div>` : ''}`;
 }
-const rows = (list, opts) => list.map((p) => propRow(p, opts)).join('');
+const rows = (list, opts) => [...list].sort((x, y) => isFav(y) - isFav(x)).map((p) => propRow(p, opts)).join('');
 // Only bets you can still place: game not started (except on Live), player not ruled out.
 const available = (p) => { const g = gameById(p.gameId); if (!g || g.state === 'post') return false; if (!p.live && g.state !== 'pre') return false; return !(p.injury && /^out$|doubtful|suspen/i.test(p.injury.status || '')); };
 const ago = (iso) => { if (!iso) return ''; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : `${Math.round(m / 1440)} d ago`; };
@@ -323,6 +334,11 @@ function viewGames() {
   const live = all.filter((g) => g.state === 'in').sort((a, b) => new Date(a.start) - new Date(b.start));
   const upcoming = all.filter((g) => g.state === 'pre').sort((a, b) => new Date(a.start) - new Date(b.start));
   let h = '';
+  const favProps = byEdge((D.props || []).filter(inLeague).filter((p) => isFav(p) && available(p)));
+  if (favProps.length) {
+    const seen = new Set(); const firstEach = favProps.filter((p) => !seen.has(favKey(p)) && seen.add(favKey(p)));
+    h += `<h2>★ Your players today</h2>` + rows(firstEach.slice(0, 10), { showGame: true }) + '<div class="small" style="margin:-2px 2px 10px">Their best prop each. Tap a game for the rest.</div>';
+  }
   if (live.length) {
     const ago = Math.round((Date.now() - new Date(D.updated)) / 60000);
     h += `<h2><span class="dot"></span>Live now</h2><div class="small" style="margin:-4px 2px 8px">Live data is from ${ago} min ago. Check the line in the app before betting.</div>` + live.map(gameCard).join('');
@@ -377,10 +393,10 @@ function viewGame(id) {
       const mine = props.filter((p) => p.team === t.abbr && available(p));
       const players = [...new Set(mine.map((p) => p.player))]
         .map((name) => ({ name, list: mine.filter((p) => p.player === name) }))
-        .sort((a, b) => (b.list[0].importance ?? 0) - (a.list[0].importance ?? 0));
+        .sort((a, b) => isFav(b.list[0]) - isFav(a.list[0]) || (b.list[0].importance ?? 0) - (a.list[0].importance ?? 0));
       const card = ({ name, list }) => {
         const pp = list.sort((a, b) => CATS.findIndex(([c]) => c === catOf(a.stat)) - CATS.findIndex(([c]) => c === catOf(b.stat)));
-        return `<details class="player"><summary><b>${esc(name)}</b> <span class="small">${pp.length} props${pp.some((p) => edgeOf(p)?.edge > 0) ? ' · <span class="green">has edge</span>' : ''}${pp[0].injury ? ` · <span class="red">${esc(pp[0].injury.status)}</span>` : ''}</span></summary>${rows(pp, { statFirst: true })}</details>`;
+        return `<details class="player"><summary>${headshot(pp[0], 'hs sm')}<b>${esc(name)}</b> ${starBtn(pp[0])} <span class="small">${pp.length} props${pp.some((p) => edgeOf(p)?.edge > 0) ? ' · <span class="green">has edge</span>' : ''}${pp[0].injury ? ` · <span class="red">${esc(pp[0].injury.status)}</span>` : ''}</span></summary>${rows(pp, { statFirst: true })}</details>`;
       };
       h += `<h2>${esc(t.name)}</h2>`;
       if (!players.length) h += '<div class="small">No props posted yet.</div>';
@@ -440,13 +456,16 @@ const pairCard = (x) => `<div class="card"><div class="name">${esc(x.a.player)} 
 function viewBest() {
   const all = starters((D.props || []).filter(inLeague).filter((p) => !p.live));
   const best = byEdge(all).filter((p) => edgeOf(p).edge > 0);
-  const cats = ['All', ...CATS.map(([c]) => c).filter((c) => best.some((p) => catOf(p.stat) === c)), 'Pairs', 'Money'];
+  const cats = ['All', ...(favs.size ? ['Favs'] : []), ...CATS.map(([c]) => c).filter((c) => best.some((p) => catOf(p.stat) === c)), 'Pairs', 'Money'];
   if (!cats.includes(bestCat)) bestCat = 'All';
   let h = viewSlip(D.props || []);
-  h += `<h2>Overall best bets</h2>` + seg('bcat', cats.map((c) => [c, c === 'All' ? `All (${best.length})` : c === 'Money' ? 'Sharp money' : c]), bestCat);
+  h += `<h2>Overall best bets</h2>` + seg('bcat', cats.map((c) => [c, c === 'All' ? `All (${best.length})` : c === 'Money' ? 'Sharp money' : c === 'Favs' ? '★ Favorites' : c]), bestCat);
   if (bestCat === 'All') {
     h += `<div class="small" style="margin:6px 2px">Every game, ranked by edge vs your ${S.breakeven}% break-even. Tap a pick for details.</div>`;
     h += rows(best.slice(0, 40), { showGame: true }) || '<div class="empty">No picks above break-even right now. Props usually post in the morning on game days.</div>';
+  } else if (bestCat === 'Favs') {
+    const list = byEdge(all.filter(isFav));
+    h += rows(list.slice(0, 60), { showGame: true }) || '<div class="empty">Tap ☆ next to a player to add favorites.</div>';
   } else if (bestCat === 'Pairs') {
     const pairs = correlated(byEdge(all).slice(0, 100));
     h += pairs.map(pairCard).join('') || '<div class="empty">No correlated pairs right now.</div>';
@@ -463,17 +482,23 @@ function viewBest() {
 function viewPlayers() {
   const all = (D.props || []).filter(inLeague);
   const q = playerQuery.trim().toLowerCase();
-  let h = `<input id="playerSearch" placeholder="Search a player…" value="${esc(playerQuery)}" autocomplete="off" />`;
+  let h = `<input id="playerSearch" type="search" placeholder="Search a player or team…" value="${esc(playerQuery)}" autocomplete="off" />`;
   if (!q) {
+    const favList = [...new Map(all.filter(isFav).map((p) => [favKey(p), p])).values()];
+    if (favList.length) h += `<h2>★ Favorites</h2>` + favList.map((p) => `<button class="chiprow" data-q="${esc(p.player)}">${headshot(p, 'hs sm')}<b>${esc(p.player)}</b> <span class="small">${esc(p.team || '')}</span></button>`).join('');
     const hot = starters(all).filter((p) => !p.live && p.hits?.l10 != null && (p.hits.l10 >= 0.8 || p.hits.l10 <= 0.2)).sort((a, b) => Math.abs(b.hits.l10 - 0.5) - Math.abs(a.hits.l10 - 0.5));
     h += `<h2>Hot streaks</h2><div class="small" style="margin:0 2px 6px">Over this line in 8+ of the last 10.</div>` + (rows(hot.filter((p) => p.hits.l10 >= 0.8).slice(0, 25), { showGame: true }) || '<div class="small">None right now.</div>');
     h += `<h2>Cold streaks</h2><div class="small" style="margin:0 2px 6px">Under this line in 8+ of the last 10.</div>` + (rows(hot.filter((p) => p.hits.l10 <= 0.2).slice(0, 25), { showGame: true }) || '<div class="small">None right now.</div>');
     return h;
   }
+  const teamGames = (D.games || []).filter(inLeague).filter((g) => g.state !== 'post' && [g.home, g.away].some((t) => (t.name || '').toLowerCase().includes(q) || (t.abbr || '').toLowerCase() === q));
+  if (teamGames.length) h += '<h2>Teams</h2>' + teamGames.map(gameCard).join('');
   const list = all.filter((p) => p.player.toLowerCase().includes(q) && available(p));
   const inj = (D.injuries || []).filter((i) => (i.player || '').toLowerCase().includes(q));
+  if (list.length || inj.length) h += '<h2>Players</h2>';
   h += inj.map((i) => `<div class="card"><div class="between"><div class="name">${esc(i.player)}</div><span class="tag bad">${esc(i.status)}</span></div><div class="small">${esc(i.team)} · ${esc(i.note)}</div></div>`).join('');
-  h += rows(list, { showGame: true }) || '<div class="empty">No props for that player right now.</div>';
+  h += rows(list, { showGame: true });
+  if (!teamGames.length && !list.length && !inj.length) h += '<div class="empty">Nothing found. Try a last name or a team like "Lakers".</div>';
   return h;
 }
 
@@ -526,10 +551,11 @@ function viewLog() {
 // ---------- Rendering ----------
 function render() {
   const r = route();
-  $$('#tabs button').forEach((b) => b.classList.toggle('on', !r.game && b.dataset.tab === S.tab || (r.game && b.dataset.tab === 'games')));
+  $$('#tabs button').forEach((b) => b.classList.toggle('on', r.game ? b.dataset.tab === 'games' : b.dataset.tab === S.tab));
   $$('#leagueChips button').forEach((b) => b.classList.toggle('on', b.dataset.lg === S.league));
   $('#leagueChips').style.display = r.game ? 'none' : '';
   document.body.classList.toggle('ingame', !!r.game);
+  document.body.classList.toggle('light', S.theme === 'light');
   if (!r.game && S.tab === 'log') { $('#view').innerHTML = viewLog(); return; }
   if (!D) { $('#view').innerHTML = '<div class="empty">Couldn\'t load data. Check back after the next update.</div>'; $('#updated').textContent = 'No data'; return; }
   const ago = Math.round((Date.now() - new Date(D.updated)) / 60000);
@@ -548,6 +574,9 @@ window.addEventListener('hashchange', () => { if (route().game) gameSection = 'b
 $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.tab = b.dataset.tab; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); });
 $('#leagueChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.league = b.dataset.lg; saveSettings(); render(); });
 $('#view').addEventListener('click', (e) => {
+  const fv = e.target.closest('[data-fav]');
+  if (fv) { e.preventDefault(); e.stopPropagation(); const k = fv.dataset.fav; favs.has(k) ? favs.delete(k) : favs.add(k); saveFavs(); render(); return; }
+  const qb = e.target.closest('[data-q]'); if (qb) { playerQuery = qb.dataset.q; render(); return; }
   const gs = e.target.closest('[data-gsec]'); if (gs) { gameSection = gs.dataset.gsec; render(); return; }
   const bc = e.target.closest('[data-bcat]'); if (bc) { bestCat = bc.dataset.bcat; render(); return; }
   if (e.target.closest('.pexpand button, .pexpand a')) { /* buttons inside an open card handled below */ }
@@ -630,13 +659,14 @@ $('#logDialog').addEventListener('close', () => {
   render();
 });
 
+$('#searchBtn').addEventListener('click', () => { S.tab = 'players'; saveSettings(); if (location.hash) location.hash = ''; render(); setTimeout(() => $('#playerSearch')?.focus(), 50); });
 $('#settingsBtn').addEventListener('click', () => {
-  $('#setBreakeven').value = S.breakeven; $('#setBankroll').value = S.bankroll; $('#setBench').checked = !!S.bench;
+  $('#setBreakeven').value = S.breakeven; $('#setBankroll').value = S.bankroll; $('#setBench').checked = !!S.bench; $('#setTheme').value = S.theme || 'dark';
   $('#sourceList').innerHTML = D ? D.sources.map((s) => `<div>${s.ok ? '✅' : '❌'} ${esc(s.name)}${s.ok ? '' : ` <span class="red">(${esc(s.status)})</span>`}</div>`).join('') + (D.oddsApiCreditsLeft != null ? `<div>The Odds API credits left (estimate): ${D.oddsApiCreditsLeft}</div>` : '') : 'No data loaded.';
   $('#settings').showModal();
 });
 $('#settings').addEventListener('close', () => {
-  S.breakeven = Number($('#setBreakeven').value) || 54.2; S.bankroll = Number($('#setBankroll').value) || 0; S.bench = $('#setBench').checked; saveSettings(); render();
+  S.breakeven = Number($('#setBreakeven').value) || 54.2; S.bankroll = Number($('#setBankroll').value) || 0; S.bench = $('#setBench').checked; S.theme = $('#setTheme').value; saveSettings(); render();
 });
 
 // Refresh when you come back to the app.

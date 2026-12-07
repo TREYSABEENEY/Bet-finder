@@ -16,7 +16,7 @@
   <header>
     <div class="top">
       <h1>Bet Finder</h1>
-      <button id="settingsBtn" class="ghost" aria-label="Settings">⚙︎</button>
+      <div class="row"><button id="searchBtn" class="ghost iconbtn" aria-label="Search">🔍</button><button id="settingsBtn" class="ghost iconbtn" aria-label="Settings">⚙︎</button></div>
     </div>
     <div class="sub"><span id="updated">Loading…</span></div>
     <div class="chips" id="leagueChips">
@@ -32,7 +32,7 @@
   <nav class="tabs" id="tabs">
     <button data-tab="games" class="on"><span>🏟</span>Games</button>
     <button data-tab="best"><span>🎯</span>Best Bets</button>
-    <button data-tab="players"><span>📈</span>Players</button>
+    <button data-tab="players"><span>🔍</span>Search</button>
     <button data-tab="log"><span>📒</span>My Bets</button>
   </nav>
 
@@ -48,6 +48,9 @@
         <small>1 unit = 1% of this. Used for bet size suggestions.</small>
       </label>
       <label class="row"><input type="checkbox" id="setBench" /> Include bench and depth players in Best Bets</label>
+      <label>Look
+        <select id="setTheme"><option value="dark">Dark</option><option value="light">Light</option></select>
+      </label>
       <h3>Data sources (last update)</h3>
       <div id="sourceList" class="small"></div>
       <menu><button value="ok" class="primary">Done</button></menu>
