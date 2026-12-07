@@ -93,3 +93,7 @@ details.bench > summary { color: var(--dim); padding: 10px 4px; cursor: pointer;
 .spark { width: 100%; height: 70px; display: block; margin-top: 6px; }
 .toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); background: var(--blue); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 20; font-size: 14px; }
 body.ingame .seg { top: 62px; }
+.livebar { cursor: pointer; }
+.livecard { border-color: rgba(46,204,113,.5); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--green); margin-right: 7px; animation: pulse 1.4s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }

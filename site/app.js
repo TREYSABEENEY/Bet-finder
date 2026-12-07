@@ -278,42 +278,47 @@ function lineText(g) {
 const when = (g) => new Date(g.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const dayLabel = (d) => { const x = new Date(d); const t = new Date(); const diff = Math.round((new Date(x.toDateString()) - new Date(t.toDateString())) / 864e5); return diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : x.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' }); };
 
-// ---------- Games (home) ----------
+// ---------- Games (home): live games first, then by start time ----------
+function gameCard(g) {
+  const props = (D.props || []).filter((p) => p.gameId === g.id);
+  const best = byEdge(starters(props)).filter((p) => edgeOf(p).edge > 0);
+  const top = best[0];
+  const sig = moneySignals(g).length;
+  const live = g.state === 'in';
+  return `<a class="card gamecard ${live ? 'livecard' : ''}" href="#game/${encodeURIComponent(g.id)}">
+    <div class="between">
+      <div>
+        <div class="teamline">${g.away.logo ? `<img src="${esc(g.away.logo)}" alt="">` : ''}<b>${esc(g.away.name)}</b> <span class="small">${esc(g.away.record || '')}</span>${live ? ` <b class="big" style="font-size:16px">${g.away.score ?? ''}</b>` : ''}</div>
+        <div class="teamline">${g.home.logo ? `<img src="${esc(g.home.logo)}" alt="">` : ''}<b>${esc(g.home.name)}</b> <span class="small">${esc(g.home.record || '')}</span>${live ? ` <b class="big" style="font-size:16px">${g.home.score ?? ''}</b>` : ''}</div>
+      </div>
+      <div class="small" style="text-align:right"><span class="tag">${esc(g.league)}</span><br>${live ? `<span class="tag good" style="margin-top:4px;display:inline-block">LIVE</span><br>${esc(g.statusText || '')}` : when(g)}</div>
+    </div>
+    ${lineText(g)}
+    <div class="tags">
+      <span class="tag ${best.length ? 'good' : ''}">${best.length} ${live ? 'live ' : ''}best bets</span>
+      <span class="tag">${props.filter(available).length} props</span>
+      ${sig ? `<span class="tag info">${sig} money signals</span>` : ''}
+      ${!live && (g.awayB2B || g.homeB2B) ? '<span class="tag warn">Back-to-back</span>' : ''}
+      ${g.weather && !g.indoor ? `<span class="tag info">${esc(g.weather.text)}</span>` : ''}
+    </div>
+    ${top ? `<div class="small" style="margin-top:8px">Top pick: <b style="color:var(--text)">${esc(top.player)} ${edgeOf(top).side === 'Over' ? 'More' : 'Less'} ${edgeOf(top).line} ${esc(top.statLabel)}</b> <span class="green">${pct(edgeOf(top).prob)}</span></div>` : ''}
+  </a>`;
+}
 function viewGames() {
-  const games = (D.games || []).filter(inLeague).filter((g) => g.state !== 'post').sort((a, b) => new Date(a.start) - new Date(b.start));
-  if (!games.length) return '<div class="empty">No upcoming games found.</div>';
+  const all = (D.games || []).filter(inLeague);
+  const live = all.filter((g) => g.state === 'in').sort((a, b) => new Date(a.start) - new Date(b.start));
+  const upcoming = all.filter((g) => g.state === 'pre').sort((a, b) => new Date(a.start) - new Date(b.start));
   let h = '';
-  for (const lg of ['NBA', 'NFL', 'NHL']) {
-    const lgGames = games.filter((g) => g.league === lg);
-    if (!lgGames.length) continue;
-    h += `<h2>${lg}</h2>`;
-    let lastDay = null;
-    for (const g of lgGames) {
-      const day = dayLabel(g.start);
-      if (day !== lastDay) { h += `<h3>${day}</h3>`; lastDay = day; }
-      const props = (D.props || []).filter((p) => p.gameId === g.id);
-      const best = byEdge(starters(props)).filter((p) => edgeOf(p).edge > 0);
-      const top = best[0];
-      const sig = moneySignals(g).length;
-      h += `<a class="card gamecard" href="#game/${encodeURIComponent(g.id)}">
-        <div class="between">
-          <div>
-            <div class="teamline">${g.away.logo ? `<img src="${esc(g.away.logo)}" alt="">` : ''}<b>${esc(g.away.name)}</b> <span class="small">${esc(g.away.record || '')}</span>${g.state === 'in' ? ` <b>${g.away.score ?? ''}</b>` : ''}</div>
-            <div class="teamline">${g.home.logo ? `<img src="${esc(g.home.logo)}" alt="">` : ''}<b>${esc(g.home.name)}</b> <span class="small">${esc(g.home.record || '')}</span>${g.state === 'in' ? ` <b>${g.home.score ?? ''}</b>` : ''}</div>
-          </div>
-          <div class="small" style="text-align:right">${g.state === 'in' ? `<span class="tag good">LIVE</span><br>${esc(g.statusText || '')}` : when(g)}</div>
-        </div>
-        ${lineText(g)}
-        <div class="tags">
-          <span class="tag ${best.length ? 'good' : ''}">${best.length} best bets</span>
-          <span class="tag">${props.length} props</span>
-          ${sig ? `<span class="tag info">${sig} money signals</span>` : ''}
-          ${g.awayB2B || g.homeB2B ? '<span class="tag warn">Back-to-back</span>' : ''}
-          ${g.weather && !g.indoor ? `<span class="tag info">${esc(g.weather.text)}</span>` : ''}
-        </div>
-        ${top ? `<div class="small" style="margin-top:8px">Top pick: <b style="color:var(--text)">${esc(top.player)} ${edgeOf(top).side === 'Over' ? 'More' : 'Less'} ${edgeOf(top).line} ${esc(top.statLabel)}</b> <span class="green">${pct(edgeOf(top).prob)}</span></div>` : ''}
-      </a>`;
-    }
+  if (live.length) {
+    const ago = Math.round((Date.now() - new Date(D.updated)) / 60000);
+    h += `<h2><span class="dot"></span>Live now</h2><div class="small" style="margin:-4px 2px 8px">Live data is from ${ago} min ago. Check the line in the app before betting.</div>` + live.map(gameCard).join('');
+  }
+  if (!upcoming.length && !live.length) return '<div class="empty">No upcoming games found.</div>';
+  let lastDay = null;
+  for (const g of upcoming) {
+    const day = dayLabel(g.start);
+    if (day !== lastDay) { h += `<h2>${day}</h2>`; lastDay = day; }
+    h += gameCard(g);
   }
   return h;
 }
@@ -336,6 +341,11 @@ function viewGame(id) {
   h += seg('gsec', [['best', `Best Bets (${best.length})`], ['players', 'Players & Props'], ['teams', 'Team Stats'], ['money', 'Money'], ['injuries', 'Injuries']], gameSection);
 
   if (gameSection === 'best') {
+    if (g.state === 'in') {
+      const movers = props.filter((p) => available(p) && p.seenFirst?.line != null && p.seenFirst.line !== p.dk.line)
+        .sort((a, b) => Math.abs(b.dk.line - b.seenFirst.line) / (b.seenFirst.line || 1) - Math.abs(a.dk.line - a.seenFirst.line) / (a.seenFirst.line || 1));
+      if (movers.length) h += `<h3>Biggest live line moves</h3><div class="card"><table><tr><th>Player</th><th>Stat</th><th class="num">Pregame</th><th class="num">Now</th></tr>${movers.slice(0, 10).map((p) => `<tr><td>${esc(p.player)}</td><td>${esc(p.statLabel)}</td><td class="num">${p.seenFirst.line}</td><td class="num">${p.dk.line}</td></tr>`).join('')}</table></div>`;
+    }
     if (!best.length) h += '<div class="empty">No picks above your break-even in this game yet.</div>';
     for (const [cat] of [...CATS, ['Other']]) {
       const list = best.filter((p) => catOf(p.stat) === cat);
@@ -425,25 +435,6 @@ function viewBest() {
   return h;
 }
 
-function viewLive() {
-  const live = (D.games || []).filter(inLeague).filter((g) => g.state === 'in');
-  const ago = Math.round((Date.now() - new Date(D.updated)) / 60000);
-  let h = `<div class="note">Data from <b>${ago} min ago</b>. Live lines change every few seconds, so <b>always check the line in the app before betting</b>.</div>`;
-  if (!live.length) return h + '<div class="empty">No games in progress right now.</div>';
-  for (const g of live) {
-    const props = (D.props || []).filter((p) => p.gameId === g.id);
-    const movers = props.filter((p) => p.seenFirst?.line != null && p.seenFirst.line !== p.dk.line)
-      .sort((a, b) => Math.abs(b.dk.line - b.seenFirst.line) / (b.seenFirst.line || 1) - Math.abs(a.dk.line - a.seenFirst.line) / (a.seenFirst.line || 1));
-    h += `<a class="card gamecard" href="#game/${encodeURIComponent(g.id)}"><div class="between"><div class="name">${esc(g.away.abbr)} ${g.away.score ?? ''} @ ${esc(g.home.abbr)} ${g.home.score ?? ''}</div><span class="tag good">${esc(g.statusText || 'LIVE')}</span></div>
-      ${lineText(g)}
-      ${movers.length ? `<table style="margin-top:6px"><tr><th>Player</th><th>Stat</th><th class="num">Pre</th><th class="num">Now</th></tr>${movers.slice(0, 8).map((p) => `<tr><td>${esc(p.player)}</td><td>${esc(p.statLabel)}</td><td class="num">${p.seenFirst.line}</td><td class="num">${p.dk.line}</td></tr>`).join('')}</table>` : `<div class="small" style="margin-top:6px">${props.length} live props, no big moves yet.</div>`}
-    </a>`;
-  }
-  const liveProps = byEdge(starters((D.props || []).filter(inLeague).filter((p) => p.live))).filter((p) => edgeOf(p).edge > 0.02);
-  if (liveProps.length) h += '<h2>Live props with an edge</h2>' + rows(liveProps.slice(0, 25), { showGame: true });
-  return h;
-}
-
 function viewPlayers() {
   const all = (D.props || []).filter(inLeague);
   const q = playerQuery.trim().toLowerCase();
@@ -519,7 +510,7 @@ function render() {
   const ago = Math.round((Date.now() - new Date(D.updated)) / 60000);
   $('#updated').textContent = `Updated ${ago < 1 ? 'just now' : ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' hr ago'} · ${new Date(D.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   if (r.game) { $('#view').innerHTML = viewGame(r.game); return; }
-  const v = { games: viewGames, best: viewBest, live: viewLive, players: viewPlayers }[S.tab] || viewGames;
+  const v = { games: viewGames, best: viewBest, players: viewPlayers }[S.tab] || viewGames;
   $('#view').innerHTML = v();
   if (S.tab === 'players') {
     const inp = $('#playerSearch');
