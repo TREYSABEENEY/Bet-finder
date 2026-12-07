@@ -30,11 +30,10 @@
   <main id="view"></main>
 
   <nav class="tabs" id="tabs">
-    <button data-tab="edges" class="on"><span>🎯</span>Edges</button>
+    <button data-tab="games" class="on"><span>🏟</span>Games</button>
+    <button data-tab="best"><span>🎯</span>Best Bets</button>
     <button data-tab="live"><span>🔴</span>Live</button>
-    <button data-tab="money"><span>💰</span>Money</button>
     <button data-tab="players"><span>📈</span>Players</button>
-    <button data-tab="games"><span>🗓</span>Games</button>
     <button data-tab="log"><span>📒</span>My Bets</button>
   </nav>
 
@@ -49,6 +48,7 @@
         <input type="number" step="1" id="setBankroll" />
         <small>1 unit = 1% of this. Used for bet size suggestions.</small>
       </label>
+      <label class="row"><input type="checkbox" id="setBench" /> Include bench and depth players in Best Bets</label>
       <h3>Data sources (last update)</h3>
       <div id="sourceList" class="small"></div>
       <menu><button value="ok" class="primary">Done</button></menu>

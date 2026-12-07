@@ -27,8 +27,8 @@ export async function espnGames(league, date) {
       start: ev.date,
       state: ev.status?.type?.state, // pre / in / post
       statusText: ev.status?.type?.shortDetail,
-      home: { name: home.team?.displayName, abbr: home.team?.abbreviation, id: home.team?.id, score: home.score },
-      away: { name: away.team?.displayName, abbr: away.team?.abbreviation, id: away.team?.id, score: away.score },
+      home: teamInfo(home),
+      away: teamInfo(away),
       venue: c.venue?.fullName,
       indoor: c.venue?.indoor,
       weather: ev.weather ? { text: ev.weather.displayValue, temp: ev.weather.temperature } : null,
@@ -44,6 +44,23 @@ export async function espnGames(league, date) {
         : null,
     };
   });
+}
+
+// Team record, season averages and stat leaders straight from the scoreboard (no extra calls).
+function teamInfo(c = {}) {
+  const rec = (type) => (c.records || []).find((r) => r.type === type || r.name === type)?.summary || null;
+  return {
+    name: c.team?.displayName, abbr: c.team?.abbreviation, id: c.team?.id, score: c.score,
+    logo: c.team?.logo || null,
+    record: rec('total') || rec('overall') || (c.records || [])[0]?.summary || null,
+    homeRecord: rec('home'), awayRecord: rec('road') || rec('away'),
+    stats: (c.statistics || []).map((x) => ({ label: x.displayName || x.abbreviation || x.name, abbr: x.abbreviation, value: x.displayValue })).filter((x) => x.value != null).slice(0, 12),
+    leaders: (c.leaders || []).map((l) => ({
+      label: l.displayName || l.name,
+      player: l.leaders?.[0]?.athlete?.displayName || l.leaders?.[0]?.athlete?.shortName,
+      value: l.leaders?.[0]?.displayValue,
+    })).filter((x) => x.player).slice(0, 6),
+  };
 }
 
 // ---------------- ESPN: injuries ----------------
@@ -260,6 +277,7 @@ const LOG_COLS = {
   pass_cmp: [['completions', 'completions/passingAttempts']], ints: [['interceptions']],
   rush_yds: [['rushingYards']], rush_att: [['rushingAttempts']], rec_yds: [['receivingYards']], rec: [['receptions']],
   rush_rec_yds: [['rushingYards'], ['receivingYards']],
+  min: [['minutes']], toi: [['timeOnIce', 'avgTimeOnIce', 'toi', 'timeOnIcePerGame']],
   sog: [['shotsTotal', 'shots', 'shotsOnGoal']], saves: [['saves']], goals: [['goals']], hits: [['hits']], nhl_blk: [['blockedShots']],
 };
 

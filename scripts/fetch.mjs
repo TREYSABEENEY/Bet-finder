@@ -198,6 +198,34 @@ const props = dkProps.map((p) => {
     seenFirst: first ? { line: first[1], fairOver: first[2] } : null,
   };
 });
+// Who matters: starters / regulars get "key", deep bench gets "bench".
+const avgOf = (lg, id, col) => {
+  const g = (logs[lg]?.[id]?.games || []).slice(0, 10).map((x) => x[col]).filter((v) => v != null);
+  return g.length ? g.reduce((s, v) => s + v, 0) / g.length : null;
+};
+const byPlayer = new Map();
+for (const p of props) (byPlayer.get(`${p.league}|${p.athleteId}`) || byPlayer.set(`${p.league}|${p.athleteId}`, []).get(`${p.league}|${p.athleteId}`)).push(p);
+for (const [k, list] of byPlayer) {
+  const { league, athleteId } = list[0];
+  const lineOf = (stat) => list.find((p) => p.stat === stat)?.dk.line ?? 0;
+  let score = 0, key = false;
+  if (league === 'NBA') {
+    const m = avgOf(league, athleteId, 'min');
+    score = m ?? lineOf('pts');
+    key = m != null ? m >= 20 : lineOf('pts') >= 10 || list.length >= 5;
+  } else if (league === 'NHL') {
+    const toi = avgOf(league, athleteId, 'toi');
+    const goalie = list.some((p) => p.stat === 'saves');
+    score = goalie ? 99 : toi ?? lineOf('sog') * 6;
+    key = goalie || (toi != null ? toi >= 14 : lineOf('sog') >= 2.5 || list.length >= 4);
+  } else {
+    const yds = Math.max(lineOf('pass_yds'), lineOf('rush_yds'), lineOf('rec_yds'));
+    score = yds;
+    key = list.some((p) => p.stat === 'pass_yds') || yds >= 30;
+  }
+  for (const p of list) { p.role = key ? 'key' : 'bench'; p.importance = Math.round(score * 10) / 10; }
+}
+
 function round(x) { return x == null || !Number.isFinite(x) ? null : Math.round(x * 1000) / 1000; }
 
 for (const g of games) {
