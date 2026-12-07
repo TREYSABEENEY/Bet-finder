@@ -60,7 +60,7 @@ for (const lg of leagues) {
   for (const g of yday) { b2b.add(`${lg}|${g.home.abbr}`); b2b.add(`${lg}|${g.away.abbr}`); }
 
   // DraftKings props (via ESPN) for games not finished, starting within ~36 hours.
-  const propGames = lgGames.filter((g) => g.state !== 'post' && new Date(g.start) - now < 36 * HOUR).map((g) => g.id);
+  const propGames = lgGames.filter((g) => g.state !== 'post' && new Date(g.start) - now < (lg === 'NFL' ? 8 * 24 : 36) * HOUR).map((g) => g.id);
   const dk = await espnDraftKingsProps(lg, propGames);
   dkProps.push(...dk.props);
 

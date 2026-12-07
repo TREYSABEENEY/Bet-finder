@@ -221,8 +221,8 @@ function viewSlip(all) {
 const CATS = [
   ['Points', ['pts', 'goals']], ['Rebounds', ['reb']], ['Assists', ['ast']], ['Threes', ['threes']],
   ['Combos', ['pra', 'pr', 'pa', 'ra']], ['Defense', ['stl', 'blk', 'stocks', 'tov']],
-  ['Passing', ['pass_yds', 'pass_td', 'pass_att', 'pass_cmp', 'ints']], ['Rushing', ['rush_yds', 'rush_att', 'rush_rec_yds']],
-  ['Receiving', ['rec_yds', 'rec']], ['Shots', ['sog', 'hits', 'nhl_blk']], ['Goalie', ['saves']],
+  ['Passing', ['pass_yds', 'pass_td', 'pass_att', 'pass_cmp', 'ints', 'pass_rush_yds']], ['Rushing', ['rush_yds', 'rush_att', 'rush_rec_yds']],
+  ['Receiving', ['rec_yds', 'rec']], ['Shots', ['sog', 'hits', 'nhl_blk']], ['Goalie', ['saves']], ['Kicking', ['kick_pts', 'xp', 'fg']],
 ];
 const catOf = (stat) => (CATS.find(([, s]) => s.includes(stat)) || ['Other'])[0];
 let bestCat = 'All';
@@ -346,7 +346,11 @@ function viewGame(id) {
         .sort((a, b) => Math.abs(b.dk.line - b.seenFirst.line) / (b.seenFirst.line || 1) - Math.abs(a.dk.line - a.seenFirst.line) / (a.seenFirst.line || 1));
       if (movers.length) h += `<h3>Biggest live line moves</h3><div class="card"><table><tr><th>Player</th><th>Stat</th><th class="num">Pregame</th><th class="num">Now</th></tr>${movers.slice(0, 10).map((p) => `<tr><td>${esc(p.player)}</td><td>${esc(p.statLabel)}</td><td class="num">${p.seenFirst.line}</td><td class="num">${p.dk.line}</td></tr>`).join('')}</table></div>`;
     }
-    if (!best.length) h += '<div class="empty">No picks above your break-even in this game yet.</div>';
+    if (!best.length) {
+      const close = byEdge(starters(props)).slice(0, 8);
+      h += close.length ? '<div class="note">Nothing clears your break-even in this game right now. These are the closest picks. Everything else is under Players &amp; Props.</div><h3>Closest picks</h3>' + rows(close)
+        : '<div class="empty">No props posted for this game yet. They usually appear the day before.</div>';
+    }
     for (const [cat] of [...CATS, ['Other']]) {
       const list = best.filter((p) => catOf(p.stat) === cat);
       if (list.length) h += `<h3>${cat}</h3>` + rows(list);

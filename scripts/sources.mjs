@@ -103,15 +103,15 @@ export async function espnDraftKingsProps(league, gameIds) {
     }
     for (let i = 0; i + 1 < items.length; i++) {
       const o = items[i], u = items[i + 1];
-      const tn = o.type?.name || '';
-      if (/milestone|double|first|1st|2nd|3rd|4th|half|quarter|team|overtime|moneyline|spread|scorer/i.test(tn)) continue;
+      const tn = (o.type?.name || '').replace(/\s*\(incl\.? overtime\)/i, '');
+      if (/milestone|double|first|1st|2nd|3rd|4th|half|quarter|team|overtime|moneyline|spread|scorer|longest/i.test(tn)) continue;
       const aid = o.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1];
       const uid = u.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1];
       const line = o.current?.target?.value ?? Number(o.odds?.total?.value);
       const uline = u.current?.target?.value ?? Number(u.odds?.total?.value);
-      if (!aid || aid !== uid || u.type?.name !== tn || line !== uline) continue;
+      if (!aid || aid !== uid || u.type?.name !== o.type?.name || line !== uline) continue;
       i++; // consumed the pair
-      const code = statCode(tn.replace(/^total /i, '').replace(/,/g, ' ').replace(/\band\b/gi, ' '), league);
+      const code = statCode(tn.replace(/^total /i, '').replace(/\bplus\b/gi, ' ').replace(/,/g, ' ').replace(/\band\b/gi, ' '), league);
       if (!code) { unknownStats.add(tn); continue; }
       const over = parseAmerican(o.odds?.american?.value), under = parseAmerican(u.odds?.american?.value);
       const overOpen = parseAmerican(o.odds?.american?.open), underOpen = parseAmerican(u.odds?.american?.open);
