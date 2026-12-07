@@ -18,12 +18,15 @@ let bets = JSON.parse(localStorage.getItem('bf.bets') || '[]');
 const saveBets = () => localStorage.setItem('bf.bets', JSON.stringify(bets));
 
 let D = null; // the data
+// Safety net: show names like "Jalen Brunson" even if a source sent them in lowercase.
+const nameCase = (s = '') => (s === s.toLowerCase() ? s.replace(/(^|[\s\-'])([a-z])/g, (m, p, c) => p + c.toUpperCase()) : s);
 let playerQuery = '';
 
 async function load() {
   try {
     const r = await fetch('data/latest.json?t=' + Date.now());
     D = await r.json();
+    for (const p of D.props || []) p.player = nameCase(p.player);
   } catch {
     D = null;
   }

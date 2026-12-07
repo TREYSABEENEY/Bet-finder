@@ -42,11 +42,12 @@ for (const lg of leagues) {
   // Rosters: name <-> ESPN id, refreshed once a day.
   const rf = path.join(DATA, 'cache', `roster-${lg}.json`);
   let roster = readJSON(rf, null);
-  if (!roster || now - new Date(roster.at) > 24 * HOUR) {
+  // Refresh daily, or now if the saved roster is from before names were stored.
+  if (!roster || now - new Date(roster.at) > 24 * HOUR || !Object.values(roster.idx || {})[0]?.name) {
     const idx = await espnRosterIndex(lg);
     if (Object.keys(idx).length) { roster = { at: t, idx }; writeJSON(rf, roster); }
   }
-  for (const [k, a] of Object.entries(roster?.idx || {})) names[`${lg}|${a.id}`] = { name: a.name || names[`${lg}|${a.id}`]?.name || k, key: k, team: a.team };
+  for (const [k, a] of Object.entries(roster?.idx || {})) names[`${lg}|${a.id}`] = { name: a.name || names[`${lg}|${a.id}`]?.name || properCase(k), key: k, team: a.team };
 
   const [today, tmw, yday, inj, wk] = await Promise.all([
     espnGames(lg, gameDay),
@@ -180,7 +181,7 @@ const props = dkProps.map((p) => {
   return {
     league: p.league,
     athleteId: p.athleteId,
-    player: who.name || `Player ${p.athleteId}`,
+    player: who.name && who.name !== who.name.toLowerCase() ? who.name : properCase(who.name || '') || `Player ${p.athleteId}`,
     key,
     team: team?.abbr || who.team || null,
     opp: opp?.abbr || null,
@@ -224,6 +225,11 @@ for (const [k, list] of byPlayer) {
     key = list.some((p) => p.stat === 'pass_yds') || yds >= 30;
   }
   for (const p of list) { p.role = key ? 'key' : 'bench'; p.importance = Math.round(score * 10) / 10; }
+}
+
+// "lebron james jr" -> "Lebron James Jr." (only used when ESPN gave no proper name)
+function properCase(s = '') {
+  return s.split(' ').map((w) => (/^(jr|sr)$/.test(w) ? w[0].toUpperCase() + w.slice(1) + '.' : /^(ii|iii|iv)$/.test(w) ? w.toUpperCase() : w.replace(/(^|[-'])([a-z])/g, (m, p, c) => p + c.toUpperCase()))).join(' ');
 }
 
 function round(x) { return x == null || !Number.isFinite(x) ? null : Math.round(x * 1000) / 1000; }
