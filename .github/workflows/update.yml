@@ -12,6 +12,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write
 
 concurrency:
   group: update
@@ -65,3 +66,19 @@ jobs:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  # GitHub's own schedule hasn't started, so each manual run queues the next one
+  # about 5 minutes later (approved by trey). The chain only continues from manual runs.
+  next:
+    needs: update
+    if: always() && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Queue the next refresh in about 5 minutes
+        run: |
+          sleep 240
+          waiting=$(gh run list -R "$GITHUB_REPOSITORY" -w update.yml --status queued --json databaseId -q length)
+          if [ "$waiting" = "0" ]; then gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref main; fi
