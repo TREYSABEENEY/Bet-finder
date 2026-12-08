@@ -2,7 +2,7 @@
 // Output: site/data/latest.json (what the app reads). Cache + history live in data/ (kept between runs).
 import fs from 'node:fs';
 import path from 'node:path';
-import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig } from './lib.mjs';
+import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig, sameGame } from './lib.mjs';
 import { gameMarkets, propMarkets, scan } from './ev.mjs';
 import { addWeather, updateRefHistory, addRefs } from './factors.mjs';
 import { buildAlerts, sendAlerts } from './alerts.mjs';
@@ -469,7 +469,7 @@ for (const g of games) {
 }
 
 // ---------------- Odds screen, +EV and arbitrage ----------------
-const gameByHome = (lg, home) => games.find((g) => g.league === lg && normName(g.home.name) === normName(home));
+const gameFor = (lg, ev) => games.find((g) => g.league === lg && sameGame(g, ev.home_team, ev.away_team, ev.commence_time));
 const allMarkets = [];
 const boardAt = {};
 for (const lg of leagues) {
@@ -478,7 +478,7 @@ for (const lg of leagues) {
   boardAt[lg] = st.at;
   for (const ev of st.events) {
     if (new Date(ev.commence_time) <= now) continue; // started: these pregame prices are gone
-    const g = gameByHome(lg, ev.home_team);
+    const g = gameFor(lg, ev);
     const label = g ? `${g.away.abbr} @ ${g.home.abbr}` : `${ev.away_team} @ ${ev.home_team}`;
     for (const m of gameMarkets(ev)) {
       allMarkets.push({ ...m, id: `${lg}|${ev.id}|${m.market}|${m.point}`, league: lg, game: label, gameId: g?.id || null, start: ev.commence_time, kind: 'game' });

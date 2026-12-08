@@ -1,7 +1,7 @@
 // Accuracy check: compares what the app shows with independent sources. Run by hand from the Actions tab.
 // Uses about 11 of The Odds API's free credits per run.
 import { espnDraftKingsProps, espnGames } from './sources.mjs';
-import { normName, devig } from './lib.mjs';
+import { normName, devig, sameGame } from './lib.mjs';
 
 const KEY = process.env.ODDS_API_KEY;
 const SITE = 'https://treysabeeney.github.io/Bet-finder/data/latest.json';
@@ -50,7 +50,7 @@ for (const lg of ['NBA', 'NHL']) {
   const g = games[0];
   const { props } = await espnDraftKingsProps(lg, [g.id]);
   const evs = await j(`https://api.the-odds-api.com/v4/sports/${SPORT[lg]}/events?apiKey=${KEY}`);
-  const ev = evs?.find((e) => normName(e.home_team) === normName(g.home.name));
+  const ev = evs?.find((e) => sameGame(g, e.home_team, e.away_team, e.commence_time));
   if (!ev) { out(`${lg}: could not find ${g.away.name} @ ${g.home.name} on The Odds API`); continue; }
   const r = await fetch(`https://api.the-odds-api.com/v4/sports/${SPORT[lg]}/events/${ev.id}/odds?apiKey=${KEY}&markets=${MARKETS[lg].join(',')}&bookmakers=draftkings&oddsFormat=american`);
   creditsLeft = r.headers.get('x-requests-remaining');
@@ -97,7 +97,7 @@ out('\n## 3. Game lines: ESPN (DraftKings) vs The Odds API (DraftKings)');
   const arr = (await r.json()) || [];
   let n = 0, spreadSame = 0, totalSame = 0, mlClose = 0;
   for (const g of games) {
-    const e = arr.find((x) => normName(x.home_team) === normName(g.home.name));
+    const e = arr.find((x) => sameGame(g, x.home_team, x.away_team, x.commence_time));
     const mk = (k) => e?.bookmakers?.[0]?.markets?.find((m) => m.key === k)?.outcomes || [];
     if (!e || !mk('spreads').length) continue;
     n++;
@@ -157,7 +157,7 @@ for (const [lg, sport] of [['EPL', 'soccer_epl'], ['LALIGA', 'soccer_spain_la_li
   const arr = r.ok ? await r.json() : [];
   let n = 0, ok = 0; const diffs = [];
   for (const g of games) {
-    const e = arr.find((x) => normName(x.home_team).includes(normName(g.home.name).split(' ')[0]) || normName(g.home.name).includes(normName(x.home_team).split(' ')[0]));
+    const e = arr.find((x) => sameGame(g, x.home_team, x.away_team, x.commence_time));
     const o = e?.bookmakers?.[0]?.markets?.[0]?.outcomes;
     if (!o) continue;
     n++;
