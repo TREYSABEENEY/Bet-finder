@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f1115" />
+  <meta name="theme-color" content="#0a0f1c" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Bet Finder</title>
@@ -15,25 +15,32 @@
 <body>
   <header>
     <div class="top">
-      <h1>Bet Finder</h1>
+      <h1 class="brand"><span class="mark">BF</span>Bet Finder</h1>
       <div class="row"><button id="searchBtn" class="ghost iconbtn" aria-label="Search">🔍</button><button id="settingsBtn" class="ghost iconbtn" aria-label="Settings">⚙︎</button></div>
     </div>
     <div class="sub"><span id="updated">Loading…</span></div>
     <div class="chips" id="leagueChips">
-      <button data-lg="ALL" class="on">All</button>
-      <button data-lg="NBA">NBA</button>
-      <button data-lg="NFL">NFL</button>
-      <button data-lg="NHL">NHL</button>
+      <button data-lg="ALL" class="on"><i>★</i>All</button>
+      <button data-lg="NBA"><i>🏀</i>NBA</button>
+      <button data-lg="NFL"><i>🏈</i>NFL</button>
+      <button data-lg="NHL"><i>🏒</i>NHL</button>
     </div>
   </header>
 
   <main id="view"></main>
 
+  <button id="slipbar" hidden></button>
+  <dialog id="slipSheet" class="sheet">
+    <div class="grab"></div>
+    <div class="between"><span></span><button id="closeSlip" class="ghost iconbtn" aria-label="Close">✕</button></div>
+    <div id="slipBody"></div>
+  </dialog>
+
   <nav class="tabs" id="tabs">
-    <button data-tab="games" class="on"><span>🏟</span>Games</button>
-    <button data-tab="best"><span>🎯</span>Best Bets</button>
-    <button data-tab="players"><span>🔍</span>Search</button>
-    <button data-tab="log"><span>📒</span>My Bets</button>
+    <button data-tab="games" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M9 4v16"/></svg>Games</button>
+    <button data-tab="best"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>Best Bets</button>
+    <button data-tab="players"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Search</button>
+    <button data-tab="log"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>My Bets</button>
   </nav>
 
   <dialog id="settings">

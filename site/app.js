@@ -41,6 +41,15 @@ let slip = JSON.parse(localStorage.getItem('bf.slip') || '[]'); // propIds
 const saveOverrides = () => localStorage.setItem('bf.pp', JSON.stringify(overrides));
 const saveSlip = () => localStorage.setItem('bf.slip', JSON.stringify(slip));
 const pid = (p) => `${p.league}|${p.athleteId}|${p.stat}`;
+// Slip entries are "propId#Over" or "propId#Under" (older saves without a side use the app's side).
+const slipId = (x) => x.split('#')[0];
+const slipSide = (id) => { const x = slip.find((y) => slipId(y) === id); return x ? (x.split('#')[1] || 'auto') : null; };
+function toggleSlip(id, side) {
+  const cur = slipSide(id);
+  slip = slip.filter((y) => slipId(y) !== id);
+  if (cur !== side) slip = slip.concat(`${id}#${side}`).slice(-6);
+  saveSlip();
+}
 
 // Same math as the data job: estimate the fair over-chance at a different line.
 function normCdf(x) { const t = 1 / (1 + 0.2316419 * Math.abs(x)); const d = 0.3989423 * Math.exp(-x * x / 2); const q = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - q : q; }
@@ -65,6 +74,11 @@ function edgeOf(p) {
   const side = fo >= 0.5 ? 'Over' : 'Under';
   const prob = side === 'Over' ? fo : 1 - fo;
   return { side, prob, edge: prob - S.breakeven / 100, line };
+}
+function probFor(p, side) {
+  const fo = overAt(p.dk?.fairOver, p.dk?.line, lineOf(p), p.stat);
+  if (fo == null) return null;
+  return side === 'Under' ? 1 - fo : fo;
 }
 // Bet size in units (1 unit = 1% of bankroll), capped at 2 units.
 function units(edge) {
@@ -142,7 +156,7 @@ function propCard(p) {
   const side = e?.side || 'Over';
   const u = units(e?.edge);
   const unit$ = (S.bankroll || 0) / 100;
-  const inSlip = slip.includes(pid(p));
+  const inSlip = slipSide(pid(p)) != null;
   const g = gameById(p.gameId);
   const liveTxt = p.live && g ? ` · <span class="green">LIVE ${esc(g.away.abbr)} ${g.away.score ?? ''}-${g.home.score ?? ''} ${esc(g.home.abbr)}</span>` : '';
   return `<div class="card">
@@ -165,7 +179,7 @@ function propCard(p) {
     <div class="tags">${propTags(p, e)}</div>
     <div class="row" style="margin-top:10px;justify-content:flex-end;flex-wrap:wrap">
       <button class="mini" data-ppline="${esc(pid(p))}">PrizePicks line different?</button>
-      <button class="mini" data-slip="${esc(pid(p))}">${inSlip ? '✓ In slip' : '+ Slip'}</button>
+      <button class="mini" data-pick="${esc(pid(p))}" data-side="${side}">${inSlip ? '✓ In slip' : '+ Slip'}</button>
       <button class="mini" data-log='${esc(JSON.stringify({ league: p.league, kind: p.statLabel, desc: `${p.player} ${side === 'Over' ? 'More' : 'Less'} ${e ? e.line : p.dk.line} ${p.statLabel}`, edge: e ? +(e.edge * 100).toFixed(1) : '' }))}'>+ My Bets</button>
     </div>
   </div>`;
@@ -214,10 +228,10 @@ function hitDist(probs) { // chance of exactly k hits
   return d;
 }
 function viewSlip(all) {
-  const picks = slip.map((id) => all.find((p) => pid(p) === id)).filter(Boolean);
-  let h = `<h2>My slip (${picks.length})</h2>`;
-  if (!picks.length) return h + '<div class="note">Tap "+ Slip" on picks to build an entry. You\'ll see your chance to cash and whether it\'s worth playing.</div>';
-  const probs = picks.map((p) => edgeOf(p)?.prob ?? 0.5);
+  const picks = slip.map((x) => { const p = all.find((q) => pid(q) === slipId(x)); if (!p) return null; const sd = x.split('#')[1]; return { p, side: sd && sd !== 'auto' ? sd : edgeOf(p)?.side || 'Over' }; }).filter(Boolean);
+  let h = `<h2>Bet slip (${picks.length})</h2>`;
+  if (!picks.length) return h + '<div class="note">Tap More or Less on any pick to add it. You\'ll see your chance to cash and whether the entry is worth playing.</div>';
+  const probs = picks.map((x) => probFor(x.p, x.side) ?? 0.5);
   const d = hitDist(probs);
   const n = picks.length;
   const rows = ['power', 'flex'].map((kind) => {
@@ -227,7 +241,7 @@ function viewSlip(all) {
     const cash = Object.keys(pay).reduce((s, k) => s + d[k], 0);
     return `<tr><td>${n}-pick ${kind === 'power' ? 'Power' : 'Flex'}</td><td class="num">${pct(cash, 1)}</td><td class="num ${ev > 0 ? 'green' : 'red'}">${ev > 0 ? '+' : ''}${(ev * 100).toFixed(1)}%</td></tr>`;
   }).join('');
-  h += `<div class="card">${picks.map((p) => { const e = edgeOf(p); return `<div class="between" style="margin-bottom:6px"><div><b>${esc(p.player)}</b> ${e?.side === 'Over' ? 'More' : 'Less'} ${e?.line ?? p.dk.line} ${esc(p.statLabel)} <span class="small">${pct(e?.prob)}</span></div><button class="mini" data-slip="${esc(pid(p))}">✕</button></div>`; }).join('')}
+  h += `<div class="card">${picks.map(({ p, side }) => { const pr = probFor(p, side); return `<div class="sliprow">${headshot(p, 'hs sm')}<div style="flex:1;min-width:0"><b>${esc(p.player)}</b><div class="small">${side === 'Over' ? 'More' : 'Less'} ${lineOf(p)} ${esc(p.statLabel)} · <span class="${pr >= S.breakeven / 100 ? 'green' : 'red'}">${pct(pr)}</span></div></div><button class="mini" data-pick="${esc(pid(p))}" data-side="${side}">✕</button></div>`; }).join('')}
     ${rows ? `<table style="margin-top:8px"><tr><th>Entry</th><th class="num">Chance to cash</th><th class="num">Expected return</th></tr>${rows}</table>
     <div class="small" style="margin-top:6px">Expected return above 0% means the entry is worth playing over the long run. Assumes picks are independent; correlated pairs do a bit better.</div>` : '<div class="small">PrizePicks entries need 2 to 6 picks.</div>'}
     <div style="text-align:right;margin-top:8px"><button class="mini" id="clearSlip">Clear slip</button></div></div>`;
@@ -257,6 +271,14 @@ const starBtn = (p) => `<button class="star ${isFav(p) ? 'on' : ''}" data-fav="$
 const headshot = (p, cls = 'hs') => p.athleteId ? `<img class="${cls}" loading="lazy" alt="" src="https://a.espncdn.com/i/headshots/${p.league.toLowerCase()}/players/full/${esc(p.athleteId)}.png" onerror="this.style.visibility='hidden'">` : '';
 const edgeBadge = (e, p) => p?.stale ? '<span class="eb none" title="Odds out of date">old</span>' : !e ? '<span class="eb none">–</span>' : `<span class="eb ${e.edge >= 0.04 ? 'strong' : e.edge > 0 ? 'slight' : 'none'}">${e.edge > 0 ? '+' : ''}${(e.edge * 100).toFixed(1)}%</span>`;
 
+// A More / Less button like a sportsbook odds button. Shows the fair chance; the app's side is outlined.
+function pickBtn(p, side, e) {
+  const prob = p.stale ? null : probFor(p, side);
+  const on = slipSide(pid(p));
+  const sel = on === side || (on === 'auto' && e?.side === side);
+  const best = e && e.side === side && e.edge > 0;
+  return `<button class="ob ${sel ? 'sel' : ''} ${best ? 'best' : ''}" data-pick="${esc(pid(p))}" data-side="${side}"><small>${side === 'Over' ? 'More' : 'Less'}</small><b>${prob == null ? '–' : pct(prob)}</b></button>`;
+}
 function propRow(p, { showGame = false, statFirst = false } = {}) {
   const e = edgeOf(p);
   const id = pid(p);
@@ -266,13 +288,11 @@ function propRow(p, { showGame = false, statFirst = false } = {}) {
   return `<div class="prow ${open ? 'open' : ''}" data-open="${esc(id)}">
     ${statFirst ? '' : headshot(p)}
     <div class="pmain">
-      <div class="pname">${statFirst ? `${esc(p.statLabel)} ${e ? e.line : p.dk.line}` : esc(p.player)}${p.injury ? ' <span class="red">⚠</span>' : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
-      <div class="small">${statFirst ? `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}` : `${esc(p.statLabel)} ${e ? e.line : p.dk.line}`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
+      <div class="pname">${statFirst ? `${esc(p.statLabel)} ${e ? e.line : p.dk.line}` : esc(p.player)}${p.injury ? ' <span class="red">⚠</span>' : ''}</div>
+      <div class="small">${statFirst ? `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}` : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
+      <div class="small">${edgeBadge(e, p)}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
     </div>
-    <div class="pnums">
-      <span class="pill ${e?.side === 'Under' ? 'under' : 'over'}">${e?.side === 'Under' ? 'LESS' : 'MORE'} ${e ? pct(e.prob) : ''}</span>
-      ${edgeBadge(e, p)}
-    </div>
+    <div class="obtns">${pickBtn(p, 'Over', e)}${pickBtn(p, 'Under', e)}</div>
     ${statFirst ? '' : starBtn(p)}
   </div>${open ? `<div class="pexpand">${propCard(p)}</div>` : ''}`;
 }
@@ -326,24 +346,25 @@ function gameCard(g) {
   const top = best[0];
   const sig = moneySignals(g).length;
   const live = g.state === 'in';
-  return `<a class="card gamecard ${live ? 'livecard' : ''}" href="#game/${encodeURIComponent(g.id)}">
-    <div class="between">
-      <div>
-        <div class="teamline">${g.away.logo ? `<img src="${esc(g.away.logo)}" alt="">` : ''}<b>${esc(g.away.name)}</b> <span class="small">${esc(g.away.record || '')}</span>${live ? ` <b class="big" style="font-size:16px">${g.away.score ?? ''}</b>` : ''}</div>
-        <div class="teamline">${g.home.logo ? `<img src="${esc(g.home.logo)}" alt="">` : ''}<b>${esc(g.home.name)}</b> <span class="small">${esc(g.home.record || '')}</span>${live ? ` <b class="big" style="font-size:16px">${g.home.score ?? ''}</b>` : ''}</div>
-      </div>
-      <div class="small" style="text-align:right"><span class="tag">${esc(g.league)}</span><br>${live ? `<span class="tag good" style="margin-top:4px;display:inline-block">LIVE</span><br>${esc(g.statusText || '')}` : when(g)}</div>
+  const L = g.lines || {};
+  // Spread per team from DraftKings' "SA -6.5" text: the named team is the favorite.
+  const favAbbr = (L.details || '').split(' ')[0];
+  const sp = L.spread != null ? Math.abs(L.spread) : null;
+  const spreadFor = (t) => sp == null ? '–' : sp === 0 ? 'PK' : t.abbr === favAbbr ? `-${sp}` : `+${sp}`;
+  const cell = (v) => `<div class="ob static"><b>${v}</b></div>`;
+  const team = (t, side) => `<div class="tm">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}<div class="tmn"><b>${esc(t.name)}</b><small>${esc(t.record || '')}</small></div>${live ? `<span class="score">${t.score ?? ''}</span>` : ''}</div>
+      ${cell(spreadFor(t), '')}${cell(L.total != null ? (side === 'away' ? 'O ' : 'U ') + L.total : '–', '')}${cell(odds(side === 'away' ? L.awayML : L.homeML), '')}`;
+  return `<a class="ev ${live ? 'livecard' : ''}" href="#game/${encodeURIComponent(g.id)}">
+    <div class="evhead"><span class="lgb">${esc(g.league)}</span>${live ? `<span class="livepill"><span class="dot"></span>LIVE</span> <span>${esc(g.statusText || '')}</span>` : `<span>${when(g)}</span>`}
+      <span class="evmore">${best.length ? `<b>${best.length}</b> best bets` : `${props.filter(available).length} props`} ›</span></div>
+    <div class="evgrid"><div></div><div class="colh">Spread</div><div class="colh">Total</div><div class="colh">Money</div>
+      ${team(g.away, 'away')}${team(g.home, 'home')}
     </div>
-    ${lineText(g)}
-    ${(g.splits || []).length ? splitBlock(g, g.league === 'NFL' ? 'Spread' : 'Moneyline', true) : '<div class="small" style="margin-top:6px">Public / Money: DraftKings hasn\'t posted splits for this game yet.</div>'}
-    <div class="tags">
-      <span class="tag ${best.length ? 'good' : ''}">${best.length} ${live ? 'live ' : ''}best bets</span>
-      <span class="tag">${props.filter(available).length} props</span>
-      ${sig ? `<span class="tag info">${sig} money signals</span>` : ''}
-      ${!live && (g.awayB2B || g.homeB2B) ? '<span class="tag warn">Back-to-back</span>' : ''}
-      ${g.weather && !g.indoor ? `<span class="tag info">${esc(g.weather.text)}</span>` : ''}
+    ${(g.splits || []).length ? splitBlock(g, g.league === 'NFL' ? 'Spread' : 'Moneyline', true) : ''}
+    <div class="evfoot">
+      ${top ? `<span class="toppick">🔥 ${esc(top.player)} ${edgeOf(top).side === 'Over' ? 'More' : 'Less'} ${edgeOf(top).line} ${esc(top.statLabel)} <b class="green">${pct(edgeOf(top).prob)}</b></span>` : '<span class="small">No picks above break-even yet</span>'}
+      <span class="evtags">${sig ? `<span class="tag info">${sig} money</span>` : ''}${!live && (g.awayB2B || g.homeB2B) ? '<span class="tag warn">B2B</span>' : ''}${g.weather && !g.indoor ? `<span class="tag info">${esc(g.weather.text)}</span>` : ''}</span>
     </div>
-    ${top ? `<div class="small" style="margin-top:8px">Top pick: <b style="color:var(--text)">${esc(top.player)} ${edgeOf(top).side === 'Over' ? 'More' : 'Less'} ${edgeOf(top).line} ${esc(top.statLabel)}</b> <span class="green">${pct(edgeOf(top).prob)}</span></div>` : ''}
   </a>`;
 }
 function viewGames() {
@@ -475,8 +496,7 @@ function viewBest() {
   const best = byEdge(all).filter((p) => edgeOf(p).edge > 0);
   const cats = ['All', ...(favs.size ? ['Favs'] : []), ...CATS.map(([c]) => c).filter((c) => best.some((p) => catOf(p.stat) === c)), 'Pairs', 'Money'];
   if (!cats.includes(bestCat)) bestCat = 'All';
-  let h = viewSlip(D.props || []);
-  h += `<h2>Overall best bets</h2>` + seg('bcat', cats.map((c) => [c, c === 'All' ? `All (${best.length})` : c === 'Money' ? 'Sharp money' : c === 'Favs' ? '★ Favorites' : c]), bestCat);
+  let h = `<h2>Overall best bets</h2>` + seg('bcat', cats.map((c) => [c, c === 'All' ? `All (${best.length})` : c === 'Money' ? 'Sharp money' : c === 'Favs' ? '★ Favorites' : c]), bestCat);
   if (bestCat === 'All') {
     h += `<div class="small" style="margin:6px 2px">Every game, ranked by edge vs your ${S.breakeven}% break-even. Tap a pick for details.</div>`;
     h += rows(best.slice(0, 40), { showGame: true }) || '<div class="empty">No picks above break-even right now. Props usually post in the morning on game days.</div>';
@@ -532,7 +552,7 @@ function appRecord() {
   const a = R.all;
   return `<h2>The app's record</h2><div class="card">
     <div class="small">Every pick that beat 54.2% when it showed up, since ${esc(new Date(R.since).toLocaleDateString([], { month: 'short', day: 'numeric' }))}. Picks need to win more than ${pct(R.breakeven, 1)} to make money on 5 or 6-pick Flex.</div>
-    <div class="stats" style="margin-top:8px">
+    <div class="stats" style="margin-top:8px;grid-template-columns:repeat(3,1fr)">
       <div><div class="small">Won</div><div class="big ${a.winPct == null ? '' : a.winPct >= R.breakeven ? 'green' : 'red'}">${a.winPct == null ? '–' : pct(a.winPct, 1)}</div></div>
       <div><div class="small">Record</div><div class="big">${a.wins}-${a.losses}</div></div>
       <div><div class="small">Beat the closing line</div><div class="big">${a.beatClose == null ? '–' : pct(a.beatClose)}</div></div>
@@ -587,7 +607,21 @@ function viewLog() {
 }
 
 // ---------- Rendering ----------
+function slipBar() {
+  const bar = $('#slipbar');
+  if (!bar) return;
+  if (!slip.length || !D) { bar.hidden = true; return; }
+  const n = slip.length;
+  const picks = slip.map((x) => { const p = (D.props || []).find((q) => pid(q) === slipId(x)); if (!p) return null; const sd = x.split('#')[1]; return probFor(p, sd && sd !== 'auto' ? sd : edgeOf(p)?.side || 'Over'); }).filter((x) => x != null);
+  const d = hitDist(picks);
+  const evs = ['flex', 'power'].map((k) => { const pay = PAYOUTS[k][picks.length]; return pay ? Object.entries(pay).reduce((s0, [h, m]) => s0 + d[h] * m, 0) - 1 : null; }).filter((x) => x != null);
+  const ev = evs.length ? Math.max(...evs) : null;
+  bar.hidden = false;
+  bar.innerHTML = `<span class="slipcount">${n}</span><span>Bet slip</span><span class="slipev ${ev == null ? '' : ev > 0 ? 'green' : 'red'}">${ev == null ? 'Add 2+ picks' : `Best entry ${ev > 0 ? '+' : ''}${(ev * 100).toFixed(1)}%`}</span><span class="small">View ›</span>`;
+}
+function openSlip() { $('#slipBody').innerHTML = viewSlip(D?.props || []); $('#slipSheet').showModal(); }
 function render() {
+  slipBar();
   const r = route();
   $$('#tabs button').forEach((b) => b.classList.toggle('on', r.game ? b.dataset.tab === 'games' : b.dataset.tab === S.tab));
   $$('#leagueChips button').forEach((b) => b.classList.toggle('on', b.dataset.lg === S.league));
@@ -609,9 +643,18 @@ function render() {
 window.addEventListener('hashchange', () => { if (route().game) gameSection = 'best'; render(); scrollTo(0, 0); });
 
 // ---------- Events ----------
+$('#slipbar').addEventListener('click', openSlip);
+$('#slipSheet').addEventListener('click', (e) => {
+  if (e.target === $('#slipSheet') || e.target.closest('#closeSlip')) { $('#slipSheet').close(); return; }
+  const pk = e.target.closest('[data-pick]');
+  if (pk) { toggleSlip(pk.dataset.pick, pk.dataset.side); render(); $('#slipBody').innerHTML = viewSlip(D?.props || []); if (!slip.length) $('#slipSheet').close(); return; }
+  if (e.target.closest('#clearSlip')) { slip = []; saveSlip(); render(); $('#slipSheet').close(); }
+});
 $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.tab = b.dataset.tab; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); });
 $('#leagueChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.league = b.dataset.lg; saveSettings(); render(); });
 $('#view').addEventListener('click', (e) => {
+  const pk = e.target.closest('[data-pick]');
+  if (pk) { e.preventDefault(); e.stopPropagation(); toggleSlip(pk.dataset.pick, pk.dataset.side); render(); return; }
   const fv = e.target.closest('[data-fav]');
   if (fv) { e.preventDefault(); e.stopPropagation(); const k = fv.dataset.fav; favs.has(k) ? favs.delete(k) : favs.add(k); saveFavs(); render(); return; }
   const qb = e.target.closest('[data-q]'); if (qb) { playerQuery = qb.dataset.q; render(); return; }
