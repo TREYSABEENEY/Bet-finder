@@ -1,19 +1,22 @@
-// Diagnostic: shows which games the DraftKings betting splits page covers. Run by hand from the Actions tab.
-import { draftKingsSplits } from './sources.mjs';
-async function get(url) { const r = await fetch(url, { headers: { 'User-Agent': 'bet-finder diagnostic' } }); return r.text(); }
-const s = await draftKingsSplits();
-const games = {};
-for (const r of s.rows) games[`${r.league} | ${r.game}`] = (games[`${r.league} | ${r.game}`] || 0) + 1;
-console.log('rows', s.rows.length); console.log(JSON.stringify(games, null, 1));
-for (const [lg, eg] of [['NBA', 42648], ['NHL', 42133]]) {
-  const html = await get(`https://dknetwork.draftkings.com/draftkings-sportsbook-betting-splits/?tb_eg=${eg}&tb_edate=today&tb_emt=0&tb_page=1`);
-  const body = html.slice(html.indexOf('<main'));
-  const text = body.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<svg[\s\S]*?<\/svg>/gi, ' ').replace(/<[^>]+>/g, '\n').split('\n').map((x) => x.trim()).filter(Boolean);
-  const i = text.findIndex((l) => /^\d{1,3}%$/.test(l));
-  console.log(`=== ${lg} text lines`, text.length, 'first % at', i);
-  console.log(text.slice(Math.max(0, i - 60), i + 40).join(' | '));
-  const links = [...new Set([...html.matchAll(/tb_eg=(\d+)[^"']*itm_content=([A-Za-z]+)/g)].map((m) => m[1] + ':' + m[2]))];
-  console.log('league links', links.join(', '));
-  const dates = [...new Set([...html.matchAll(/tb_edate=([a-z0-9]+)/g)].map((m) => m[1]))];
-  console.log('date options', dates.join(', '));
+// Diagnostic: NHL shots-on-goal props from ESPN, with timestamps, to compare with DraftKings.
+const get = (u) => fetch(u, { headers: { 'User-Agent': 'bet-finder diagnostic' } }).then((r) => r.json());
+const sb = await get('https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard');
+const ev = sb.events.find((e) => e.status.type.state === 'pre');
+console.log('event', ev.id, ev.name, new Date().toISOString());
+const j = await get(`https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/${ev.id}/competitions/${ev.id}/odds/100/propBets?limit=1000`);
+const types = {};
+for (const it of j.items) types[it.type?.name] = (types[it.type?.name] || 0) + 1;
+console.log('types', JSON.stringify(types));
+const sog = j.items.filter((it) => /shot/i.test(it.type?.name || ''));
+for (const it of sog.slice(0, 24)) console.log(it.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1], it.type?.name, it.current?.target?.value, it.odds?.american?.value, 'open', it.odds?.american?.open, it.lastUpdated, JSON.stringify(Object.keys(it)));
+const key = process.env.ODDS_API_KEY;
+const evs = await get(`https://api.the-odds-api.com/v4/sports/icehockey_nhl/events?apiKey=${key}`);
+const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+const home = ev.competitions[0].competitors.find((c) => c.homeAway === 'home').team.displayName;
+const oe = evs.find((e) => norm(e.home_team) === norm(home));
+if (oe) {
+  const o = await get(`https://api.the-odds-api.com/v4/sports/icehockey_nhl/events/${oe.id}/odds?apiKey=${key}&markets=player_shots_on_goal&bookmakers=draftkings&oddsFormat=american`);
+  const b = o.bookmakers?.[0];
+  console.log('oddsapi last_update', b?.last_update, b?.markets?.[0]?.last_update);
+  console.log(JSON.stringify(b?.markets?.[0]?.outcomes?.slice(0, 16)));
 }
