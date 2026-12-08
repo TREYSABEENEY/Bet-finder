@@ -216,6 +216,19 @@ function propCard(p) {
 const gameById = (id) => (id ? D?.games?.find((g) => g.id === id) : null);
 
 // ---------- Correlated picks ----------
+function jointHits(a, ea, b, eb) {
+  const A = a.hits, B = b.hits;
+  if (!A?.ids || !B?.ids) return null;
+  const vb = new Map(B.ids.map((id, i) => [id, B.vals[i]]));
+  const hit = (v, e) => (e.side === 'Over' ? v > e.line : v < e.line);
+  let n = 0, both = 0, ha = 0, hb = 0;
+  A.ids.forEach((id, i) => {
+    if (!vb.has(id)) return;
+    const x = hit(A.vals[i], ea), y = hit(vb.get(id), eb);
+    n++; if (x) ha++; if (y) hb++; if (x && y) both++;
+  });
+  return n ? { n, both, expected: Math.round(((ha / n) * (hb / n) * n) * 10) / 10 } : null;
+}
 function correlated(list) {
   const out = [];
   const good = list.filter((p) => { const e = edgeOf(p); return e && e.edge > -0.01; });
@@ -238,7 +251,11 @@ function correlated(list) {
         why = `High-scoring game (total ${g.lines.total}): overs tend to hit together.`;
       else if (a.league === 'NFL' && ea.side === 'Under' && eb.side === 'Under' && g?.weather && !g.indoor && /rain|snow|wind/i.test(g.weather.text || ''))
         why = `Bad weather (${g.weather.text}): yardage unders pair well.`;
-      if (why) out.push({ a, b, why, score: ea.edge + eb.edge });
+      if (!why) continue;
+      // Check the idea against real games: how often did both hit together, vs what you'd expect if unrelated?
+      const j = jointHits(a, ea, b, eb);
+      if (!j || j.n < 5 || j.both < j.expected) continue; // not enough shared games, or the data doesn't back it
+      out.push({ a, b, why, j, score: ea.edge + eb.edge + Math.min(0.05, (j.both - j.expected) / j.n) });
     }
   }
   return out.sort((x, y) => y.score - x.score).slice(0, 12);
@@ -723,7 +740,7 @@ function teamCompare(g) {
   return h;
 }
 
-const pairCard = (x) => `<div class="card"><div class="name">${esc(x.a.player)} ${edgeOf(x.a).side === 'Over' ? 'More' : 'Less'} ${edgeOf(x.a).line} ${esc(x.a.statLabel)}<br>+ ${esc(x.b.player)} ${edgeOf(x.b).side === 'Over' ? 'More' : 'Less'} ${edgeOf(x.b).line} ${esc(x.b.statLabel)}</div><div class="small" style="margin-top:4px">${esc(x.why)}</div></div>`;
+const pairCard = (x) => `<div class="card"><div class="name">${esc(x.a.player)} ${edgeOf(x.a).side === 'Over' ? 'More' : 'Less'} ${edgeOf(x.a).line} ${esc(x.a.statLabel)}<br>+ ${esc(x.b.player)} ${edgeOf(x.b).side === 'Over' ? 'More' : 'Less'} ${edgeOf(x.b).line} ${esc(x.b.statLabel)}</div><div class="small" style="margin-top:4px">${esc(x.why)}</div>${x.j ? `<div style="margin-top:6px"><span class="tag good">Hit together in ${x.j.both} of their last ${x.j.n} shared games (about ${x.j.expected} if unrelated)</span></div>` : ''}</div>`;
 
 // ---------- Overall best bets ----------
 function viewBest() {

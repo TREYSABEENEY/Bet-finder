@@ -253,7 +253,7 @@ for (const lg of leagues) {
 function hitRates(league, athleteId, stat, line, oppAbbr) {
   const log = logs[league]?.[athleteId];
   if (!log) return null;
-  const vals = log.games.map((g) => ({ v: g[stat], opp: g.opp })).filter((x) => x.v != null);
+  const vals = log.games.map((g) => ({ v: g[stat], opp: g.opp, id: g.id })).filter((x) => x.v != null);
   if (!vals.length) return null;
   const rate = (arr) => (arr.length ? arr.filter((x) => x.v > line).length / arr.length : null);
   // vs today's opponent: this season + last season (same stat, same line).
@@ -267,6 +267,7 @@ function hitRates(league, athleteId, stat, line, oppAbbr) {
     vsOppAvg: vsOpp.length ? Math.round(avg(vsOpp) * 10) / 10 : null, vsOppLast: vsOpp.slice(0, 6).map((x) => x.v),
     avg10: Math.round(avg(vals.slice(0, 10)) * 10) / 10,
     last10: vals.slice(0, 10).map((x) => x.v),
+    ids: vals.slice(0, 20).map((x) => x.id), vals: vals.slice(0, 20).map((x) => x.v),
   };
 }
 
