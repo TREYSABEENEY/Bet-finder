@@ -274,9 +274,9 @@ function correlated(list) {
         why = `Bad weather (${g.wx.notes[0]}): passing and receiving unders pair well.`;
       if (!why) continue;
       // Check the idea against real games: how often did both hit together, vs what you'd expect if unrelated?
-      const j = jointHits(a, ea, b, eb);
-      if (!j || j.n < 5 || j.both < j.expected) continue; // not enough shared games, or the data doesn't back it
-      out.push({ a, b, why, j, score: ea.edge + eb.edge + Math.min(0.05, (j.both - j.expected) / j.n) });
+      const jt = jointHits(a, ea, b, eb);
+      if (!jt || jt.n < 5 || jt.both < jt.expected) continue; // not enough shared games, or the data doesn't back it
+      out.push({ a, b, why, j: jt, score: ea.edge + eb.edge + Math.min(0.05, (jt.both - jt.expected) / jt.n) });
     }
   }
   return out.sort((x, y) => y.score - x.score).slice(0, 12);
