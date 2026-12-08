@@ -193,6 +193,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     if (wxG) { await pg.evaluate((id) => { location.hash = '#game/' + id; }, wxG); await pg.waitForTimeout(600); if (!/Weather at kickoff/.test(await pg.locator('#view').innerText())) bad('weather card missing'); else note('weather card shown'); await pg.evaluate(() => { location.hash = ''; }); await pg.waitForTimeout(300); }
     else note('(no outdoor NFL games in the forecast window)');
     await tap('#tabs [data-tab="players"]', 'players');
+    await pg.fill('#playerSearch', '').catch(() => {}); await pg.waitForTimeout(400);
     if (!/Teammate out boosts/.test(await pg.locator('#view').innerText())) bad('Teammate out boosts section missing'); else note('Teammate out boosts section shown');
     // A prop with a with/without split: open its details and look for the tag.
     const wp = await pg.evaluate(() => { const p = D.props.find((q) => q.without?.length && !q.live); return p ? p.player : null; });

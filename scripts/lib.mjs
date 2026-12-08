@@ -207,7 +207,9 @@ export function sameGame(g, home, away, start) {
   const dt = start && g.start ? Math.abs(new Date(start) - new Date(g.start)) : 0;
   if (dt > 3 * 3600e3) return false;
   const h = teamMatches(g.home.name, home), a = teamMatches(g.away.name, away);
-  // Both teams match; or one matches and kickoff is the same (a team only plays one game at a time),
-  // which covers name differences like "Inter Milan" / "Internazionale".
-  return (h && a) || ((h || a) && !!start && dt <= 30 * 60e3);
+  if (h && a) return true;
+  // One team is clearly the same club (same name, or one name inside the other) and kickoff is the same:
+  // covers "Inter Milan" / "Internazionale" without pairing "Atletico Madrid" with "Real Madrid".
+  const strong = (x, y) => { const p = normName(x), q = normName(y); return !!p && !!q && (p === q || p.includes(q) || q.includes(p)); };
+  return (strong(g.home.name, home) || strong(g.away.name, away)) && !!start && dt <= 30 * 60e3;
 }
