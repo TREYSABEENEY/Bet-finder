@@ -58,6 +58,7 @@ function lineSource(p) { return overrides[pid(p)] != null ? 'your PrizePicks lin
 
 // ---------- Edge math ----------
 function edgeOf(p) {
+  if (p.stale) return null; // DraftKings price on ESPN is hours old: don't call it an edge
   const line = lineOf(p);
   const fo = overAt(p.dk?.fairOver, p.dk?.line, line, p.stat);
   if (fo == null) return null;
@@ -78,6 +79,7 @@ function propTags(p, e) {
   const t = [];
   const line = lineOf(p);
   if (line !== p.dk.line) t.push(`<span class="tag ${Math.abs(line - p.dk.line) >= 1 ? 'good' : 'info'}">Line gap: PrizePicks ${line} vs DraftKings ${p.dk.line}</span>`);
+  if (p.stale) t.push(`<span class="tag warn">DraftKings odds here are out of date${p.dk.updated ? ' (last update ' + new Date(p.dk.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')' : ''}. Not ranked; check the app before betting.</span>`);
   if (p.injury) t.push(`<span class="tag bad">⚠ ${esc(p.injury.status)}${p.injury.note ? ': ' + esc(p.injury.note.slice(0, 60)) : ''}</span>`);
   if (p.teammatesOut?.length) t.push(`<span class="tag warn" title="${esc(p.teammatesOut.join(', '))}">Teammates out: ${esc(p.teammatesOut.slice(0, 3).join(', '))}${p.teammatesOut.length > 3 ? '…' : ''}</span>`);
   if (p.dk.openLine != null && p.dk.openLine !== p.dk.line) {
@@ -241,7 +243,7 @@ const favKey = (p) => `${p.league}|${p.athleteId}`;
 const isFav = (p) => favs.has(favKey(p));
 const starBtn = (p) => `<button class="star ${isFav(p) ? 'on' : ''}" data-fav="${esc(favKey(p))}" aria-label="Favorite">${isFav(p) ? '★' : '☆'}</button>`;
 const headshot = (p, cls = 'hs') => p.athleteId ? `<img class="${cls}" loading="lazy" alt="" src="https://a.espncdn.com/i/headshots/${p.league.toLowerCase()}/players/full/${esc(p.athleteId)}.png" onerror="this.style.visibility='hidden'">` : '';
-const edgeBadge = (e) => !e ? '<span class="eb none">–</span>' : `<span class="eb ${e.edge >= 0.04 ? 'strong' : e.edge > 0 ? 'slight' : 'none'}">${e.edge > 0 ? '+' : ''}${(e.edge * 100).toFixed(1)}%</span>`;
+const edgeBadge = (e, p) => p?.stale ? '<span class="eb none" title="Odds out of date">old</span>' : !e ? '<span class="eb none">–</span>' : `<span class="eb ${e.edge >= 0.04 ? 'strong' : e.edge > 0 ? 'slight' : 'none'}">${e.edge > 0 ? '+' : ''}${(e.edge * 100).toFixed(1)}%</span>`;
 
 function propRow(p, { showGame = false, statFirst = false } = {}) {
   const e = edgeOf(p);
@@ -257,7 +259,7 @@ function propRow(p, { showGame = false, statFirst = false } = {}) {
     </div>
     <div class="pnums">
       <span class="pill ${e?.side === 'Under' ? 'under' : 'over'}">${e?.side === 'Under' ? 'LESS' : 'MORE'} ${e ? pct(e.prob) : ''}</span>
-      ${edgeBadge(e)}
+      ${edgeBadge(e, p)}
     </div>
     ${statFirst ? '' : starBtn(p)}
   </div>${open ? `<div class="pexpand">${propCard(p)}</div>` : ''}`;

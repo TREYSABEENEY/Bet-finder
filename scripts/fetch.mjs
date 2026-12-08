@@ -18,6 +18,7 @@ const writeJSON = (f, v) => fs.writeFileSync(f, JSON.stringify(v));
 
 const now = new Date();
 const t = now.toISOString();
+const oddsAgeMin = (u) => { const ms = Date.parse(u || ''); return Number.isFinite(ms) ? Math.max(0, (now - ms) / 60000) : 0; };
 const HOUR = 3600e3;
 // "Game day" in US time: shift back 8 hours so late games count as the same day.
 const gameDay = new Date(now.getTime() - 8 * HOUR);
@@ -196,6 +197,8 @@ const props = dkProps.map((p) => {
     stat: p.stat,
     statLabel: STAT_LABEL[p.stat] || p.stat,
     dk: { line: p.line, over: p.over, under: p.under, fairOver: round(p.fairOver), openLine: p.openLine, openFairOver: round(p.openFairOver), updated: p.updated },
+    // ESPN sometimes keeps a DraftKings price for hours after DraftKings moved it. Flag those so they are not ranked as edges.
+    stale: oddsAgeMin(p.updated) > (g?.state === 'in' ? 30 : 180),
     pp: ppLine != null ? { line: ppLine } : null,
     line,
     fairOver: round(overProbAtLine(p.fairOver, p.line, line, p.stat)),
@@ -276,6 +279,10 @@ writeJSON(path.join(DATA, 'cache', 'prizepicks.json'), ppStore);
 writeJSON(path.join(DATA, 'cache', 'athletes.json'), names);
 
 console.log(`Games ${games.length} | DraftKings props ${dkProps.length} | PrizePicks lines ${ppLines.length} | matched ${props.filter((p) => p.pp).length} | with hit rates ${props.filter((p) => p.hits).length} | injuries ${injuries.length} | splits rows ${splits.rows.length} | credits left ${state.creditsLeft ?? '?'}`);
+for (const lg of leagues) {
+  const ages = props.filter((p) => p.league === lg).map((p) => oddsAgeMin(p.dk.updated)).sort((a, b) => a - b);
+  if (ages.length) console.log(`Odds age ${lg}: ${ages.length} props, median ${Math.round(ages[ages.length >> 1])} min, stale ${props.filter((p) => p.league === lg && p.stale).length}`);
+}
 console.log('Unknown stat names:', JSON.stringify(unknown));
 console.log('Sample players:', props.slice(0, 5).map((p) => `${p.player} (${p.team}, ${p.role})`).join(', '));
 for (const s of families) console.log(`${s.ok ? 'OK  ' : 'FAIL'} ${s.name} (${s.count} calls, ${s.fails} failed) ${s.fails ? s.status : ''}`);

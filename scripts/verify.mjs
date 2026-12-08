@@ -61,7 +61,8 @@ for (const lg of ['NBA', 'NHL']) {
     const a = await j(`https://sports.core.api.espn.com/v2/sports/${lg === 'NBA' ? 'basketball/leagues/nba' : 'hockey/leagues/nhl'}/athletes/${id}`);
     if (a) names[id] = normName(a.displayName);
   }));
-  let compared = 0, lineSame = 0, oddsClose = 0, sideSwapped = 0, onlyOdds = 0;
+  let compared = 0, lineSame = 0, oddsClose = 0, sideSwapped = 0, onlyOdds = 0, fresh = 0, freshClose = 0, staleN = 0;
+  const isStale = (p) => { const ms = Date.parse(p.updated || ''); return Number.isFinite(ms) && Date.now() - ms > 180 * 60000; };
   const mism = [];
   for (const m of o.bookmakers?.[0]?.markets || []) {
     const byPlayer = {};
@@ -75,6 +76,7 @@ for (const lg of ['NBA', 'NHL']) {
         lineSame++;
         const d1 = Math.abs(mine.over - sides.Over.price), d2 = Math.abs(mine.under - sides.Under.price);
         const s1 = Math.abs(mine.over - sides.Under.price), s2 = Math.abs(mine.under - sides.Over.price);
+        if (isStale(mine)) staleN++; else { fresh++; if (d1 <= 6 && d2 <= 6) freshClose++; }
         if (d1 <= 6 && d2 <= 6) oddsClose++;
         else if (s1 <= 6 && s2 <= 6) sideSwapped++;
         else mism.push(`${pl} ${m.key} ${mine.line}: ESPN ${mine.over}/${mine.under} vs OddsAPI ${sides.Over.price}/${sides.Under.price}`);
@@ -82,6 +84,7 @@ for (const lg of ['NBA', 'NHL']) {
     }
   }
   out(`${lg} ${g.away.abbr} @ ${g.home.abbr}: compared ${compared} | same line ${pctMatch(lineSame, compared)} | odds within 6 cents ${pctMatch(oddsClose, lineSame)} | over/under swapped ${sideSwapped} | on Odds API only ${onlyOdds}`);
+  out(`  fresh odds (updated in last 3h, the only ones the app ranks): ${pctMatch(freshClose, fresh)} within 6 cents | flagged stale ${staleN}`);
   for (const x of mism.slice(0, 8)) out('  differs:', x);
 }
 
