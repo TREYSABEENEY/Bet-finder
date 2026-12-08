@@ -114,6 +114,82 @@ Goblin and Demon picks change these payouts, so the numbers above don't apply to
 
 ---
 
+## 9. Player props deep dive
+
+Added December 8, 2026 after a second round of research.
+
+### Why props can be beaten
+
+- **Too many lines to price well.** Books post props on almost every notable player, every game. They can't watch them all, so lines go stale.
+- **Low limits are the books admitting it.** Winning prop bettors are often capped at $50 to $500, sometimes as low as $10. Books protect themselves with limits instead of sharp prices. A small bettor isn't hurt by that.
+- **Props react last.** After injury, lineup or weather news, books move sides and totals first and props later. That gap of minutes (sometimes days) is the main edge.
+- **Props are marketing.** Books offer them to attract casual bettors, who mostly bet overs. That keeps over prices a little worse than they should be.
+- Realistic expectation from the Establish The Run writers: "you won't get rich," but disciplined prop betting can make "a good chunk of change."
+
+### The 5 things winning prop bettors actually do
+
+1. **Project minutes / snaps / ice time first, everything else second.** Almost every stat is (playing time) × (rate per minute). When a starter is ruled out, their minutes go to specific teammates. Re-project those teammates before the books do.
+2. **Bet the news window.** Most edge is in the first few minutes (NBA, NHL) or first few days (NFL) after a role change. A PFF example: the market priced Bears TE Cole Kmet as a backup for two extra weeks after he became the starter.
+3. **Think in distributions, not averages.** A projection of 8.1 points doesn't mean "under 9.5." The player still clears 9.5 maybe 35% of the time, which is a good bet at +220 (31% break-even). The reverse is also true: an average above the line can still be a bad over.
+4. **Check that the prop agrees with the game total and spread.** If a game total drops 3 points on weather or injury news but the player props didn't move, the unders are usually stale value.
+5. **Shop and compare to the sharp books.** Prop odds update slowly and differ more across books than game lines. FanDuel and Caesars set many of their own prop numbers. DraftKings, Caesars and BetMGM sometimes share a feed, so one outlier book is the tell.
+
+### Unders vs overs (the most consistent pattern in the research)
+
+- **Stat lines are skewed.** A receiver can't get fewer than 0 yards but can get 150. A few huge games pull the average up, so the **typical (median) game is below the average**. Lines set near the average make unders hit more than 50%.
+- **Casual bettors love overs**, so books shade overs to be slightly worse.
+- **PFF's blind-betting results (NFL, 2020 to mid-2022):**
+  - Running back receiving-yards unders: about +108 units, the best category.
+  - Low-line yardage unders (receiving lines of 10 to 19 yards): over +70 units. Rushing lines of 0 to 9: nearly +30.
+  - Passing-yards unders: profitable.
+  - Receiving-yards overs: "very hard to win" long term.
+  - Pass and receiving unders did best when the player's team was an underdog. Rushing unders did best when the team was favored.
+- **Season-long props:** in one tracked season, unders went 250-101 (71%), mostly because books don't price in injury risk. A player who gets hurt can't go over.
+- This does **not** mean "always bet unders." Books know about this bias and adjust. It means an under needs less evidence than an over, and an over needs a clear reason (role change, matchup, pace).
+- On PrizePicks, this is a reason to look hard at "Less" picks, especially on low-volume players.
+
+### NBA props
+
+- **Minutes are king.** Watch the injury report and confirmed starting lineups (posted about 30 minutes before tip). A star sitting is the single biggest prop edge in basketball.
+- **Usage shifts:** when a high-usage player sits, points and shot attempts move mostly to the other ball handlers. Rebounds go to the other bigs.
+- **Pace and game total:** faster games and higher totals mean more possessions for everyone.
+- **Blowout risk:** big spreads (10+) cut starters' fourth-quarter minutes. That favors unders for starters on heavy favorites.
+- **Back-to-backs and rest:** older stars and players on minutes limits rest or play less on the second night.
+- **Combo props** (points + rebounds + assists) have more variance and are often priced looser.
+
+### NFL props
+
+- **Snaps, routes and targets** drive everything. A WR who runs a route on 90% of dropbacks is a different player from one at 60%, even with the same past averages.
+- **Usage is the hardest thing to project.** PFF found books overprice running backs' receiving work and trendy WR3s.
+- **Game script:** underdogs throw more, favorites run more late. Match props to the spread.
+- **Weather:** strong wind (about 15+ mph) hurts passing and kicking. Props often lag weather news.
+- **Matchups:** some defenses consistently allow less than the market expects (e.g., to slot receivers or tight ends).
+- **Timing:** props open early in the week and lag injury news until Sunday. The "inactive" list 90 minutes before kickoff is a second news window.
+
+### NHL props
+
+- **Time on ice and role:** a promotion to the top-six forwards or the first power-play unit is the strongest signal, best in the first few games before books adjust. Playing on a line with a star matters too.
+- **Shots on goal** depend mostly on the player's own shot volume. Elite volume shooters go over far more reliably than depth players.
+- **Team context:** shot-heavy teams vs teams that allow lots of shots favors shot overs. Expected goals per 60 minutes (xGF/60) over the last 5 to 10 games is a good measure of how much a team is creating.
+- **Game totals:** a total moving from 6.5 to 7 favors points and shot overs.
+- **Goalies:** saves props depend on who starts and how many shots the other team takes. Always wait for the confirmed starter. Backups often start the second game of back-to-backs.
+- **0.5 lines** (one point, one goal) are almost always priced with heavy juice. Compare the devigged chance, not the plain odds.
+
+### Correlation (for PrizePicks and same-game entries)
+
+- Positive pairs: a QB's passing yards Over with his top WR's receiving yards Over. A team's best scorer Over with the game total going Over.
+- Negative pairs: two teammates both needing the same touches (two RBs, two ball-dominant guards). A star's points Over with an opposing goalie's saves Under.
+- PrizePicks blocks many obvious positive pairs. What's left is usually avoiding bad combinations rather than finding great ones.
+
+### Things winners ignore or discount
+
+- "He's hit the over in 8 of his last 10." Books know. Only useful if the role changed.
+- Picks from touts and "lock of the day" accounts.
+- Revenge games, "he's due," and other stories without numbers.
+- Official box-score quirks: bets settle on the official stat, even when a broadcast tracker shows something different.
+
+---
+
 ## Ideas to improve the Bet Finder app
 
 These are suggestions only. Nothing in the app was changed in this research.
@@ -130,6 +206,17 @@ These are suggestions only. Nothing in the app was changed in this research.
 10. **Add a bet log** with price taken, closing price and result, so Trey can see real ROI and CLV over time.
 11. **Mark news-driven line moves** separately from momentum moves, using the existing injury feed.
 
+Player props ideas (added after the props deep dive):
+
+12. **"Teammate out" alerts.** When the injury feed shows a starter out, flag their teammates' props and show which ones haven't moved yet. This is the biggest prop edge there is.
+13. **Use skewed distributions for yardage stats.** The current `overProbAtLine()` uses a normal (bell curve) shape. Receiving and rushing yards are skewed right, so a log-normal or similar shape would give fairer odds when the app shifts a line.
+14. **Prop vs game total check.** Flag player props whose game total or spread moved a lot since the prop was posted, and the prop didn't.
+15. **Small "Under" lean on low-line yardage props** (e.g., RB receiving yards, lines under 20) by requiring less edge for unders there, or at least showing a badge.
+16. **Blowout warning** for starters' overs when the spread is 10 points or more.
+17. **NHL goalie check:** hide or grey out saves props until the starting goalie is confirmed.
+18. **"Line age" stamp** on each PrizePicks pick: how long since the book line moved vs PrizePicks. Old PrizePicks lines next to fresh book moves are the best spots.
+19. **Same-game pair warnings** in the slip builder for negatively linked picks (two teammates' overs on the same stat).
+
 ---
 
 ## Sources
@@ -143,4 +230,11 @@ These are suggestions only. Nothing in the app was changed in this research.
 - Sportsbook prop accuracy study (12,624 NFL props): https://shaanchanchani.github.io/articles/sportsbook-props
 - NFL player prop market ecosystem, Establish The Run: https://establishtherun.com/understanding-the-current-ecosystem-of-nfl-player-props/
 - PrizePicks official payouts: https://www.prizepicks.com/resources/prizepicks-payouts
+- Why prop betting is profitable, Establish The Run: https://establishtherun.com/miller-why-prop-betting-is-profitable/
+- PFF NFL player prop performance review (2020 to 2022): https://pff.com/news/nfl-betting-2022-midseason-player-prop-performance-review
+- PFF NFL Player Props 101: https://pff.com/news/bet-nfl-player-props-fantasy-football-2021
+- Action Network, season-long NFL prop over/under results (Sean Koerner): https://www.actionnetwork.com/nfl/nfl-betting-player-props-over-unders-season-long-percentages
+- NBA projections from minutes, OddsShopper (method only): https://www.oddsshopper.com/articles/betting-101/how-to-make-your-own-nba-projections
+- NHL prop tips, Covers: https://www.covers.com/nhl/prop-betting-tips
+- NHL prop metrics (time on ice, xGF/60, goalies), FantasySP: https://fantasysp.com/news/nhl/2950360/sports-betting-101-key-metrics--strategies-for-nhl-player-props
 - Break-even per pick computed from the official payouts assuming independent picks.
