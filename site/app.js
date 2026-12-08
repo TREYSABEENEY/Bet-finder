@@ -361,8 +361,11 @@ const dayLabel = (d) => { const x = new Date(d); const t = new Date(); const dif
 
 // =================== Odds tools: +EV, arbitrage, odds screen, pick'em ===================
 const BOOKS = { draftkings: 'DraftKings', fanduel: 'FanDuel', betmgm: 'BetMGM', williamhill_us: 'Caesars', espnbet: 'theScore', betrivers: 'BetRivers', fanatics: 'Fanatics', hardrockbet: 'Hard Rock', bet365: 'bet365', pinnacle: 'Pinnacle' };
-const BOOK_COLOR = { draftkings: '#53d337', fanduel: '#1493ff', betmgm: '#c9a85c', williamhill_us: '#0f8a5f', espnbet: '#ff6b00', betrivers: '#1f4aa8', fanatics: '#e31837', hardrockbet: '#6c3cff', bet365: '#127a4a', pinnacle: '#f05a28' };
-const myBooks = () => (S.books && S.books.length ? S.books : Object.keys(BOOKS).filter((b) => b !== 'pinnacle'));
+const BOOK_COLOR = { draftkings: '#53d337', fanduel: '#9aa0a6', betmgm: '#c9a85c', williamhill_us: '#0f8a5f', espnbet: '#ff6b00', betrivers: '#7a7a80', fanatics: '#e31837', hardrockbet: '#6c3cff', bet365: '#127a4a', pinnacle: '#f05a28' };
+// Books you can't bet at (BetRivers, theScore) still feed the fair price but are never shown as places to bet unless you tick them in Settings.
+const NOT_MINE = ['pinnacle', 'betrivers', 'espnbet'];
+if (S.books && !S.booksV2) { S.books = S.books.filter((b) => !NOT_MINE.includes(b)); S.booksV2 = 1; }
+const myBooks = () => (S.books && S.books.length ? S.books : Object.keys(BOOKS).filter((b) => !NOT_MINE.includes(b)));
 const bookChip = (b) => `<span class="bk"><i style="background:${BOOK_COLOR[b] || '#888'}"></i>${esc(BOOKS[b] || b)}</span>`;
 const decOdds = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
 let oddsSec = '+EV', oddsKind = 'All', minEv = 1;
@@ -432,7 +435,7 @@ function viewOdds() {
     h += list.slice(0, 80).map(evCard).join('') || `<div class="empty">No +EV bets at ${minEv}%+ on your books right now.</div>`;
     h += `<div class="note">How this works: the fair price comes from Pinnacle (the sharpest book) with its cut removed, or from the average of all books when Pinnacle has no price. A bet is +EV when a sportsbook pays more than that fair price. Stake is quarter-Kelly, the size pros use.</div>`;
   } else if (oddsSec === 'Arbs') {
-    const list = (O.arbs || []).filter(inLeague).filter(kindOk).filter(notStarted).filter((a) => mine.has(a.a.book) && mine.has(a.b.book));
+    const list = (O.arbs || []).filter(inLeague).filter(kindOk).filter(notStarted).filter((a) => mine.has(a.a.book) && mine.has(a.b.book) && (!a.c || mine.has(a.c.book)));
     h += list.map(arbCard).join('') || '<div class="empty">No arbitrage between your books right now. They are rare and close within minutes.</div>';
   } else if (oddsSec === 'Screen') {
     h += `<div class="small" style="margin:2px 2px 10px">${freshness(at)}. DraftKings lines on game pages update live.</div>`;
@@ -811,7 +814,7 @@ function viewLog() {
     const lo = Math.min(0, ...pts), hi = Math.max(0, ...pts), span = hi - lo || 1;
     const xy = pts.map((v, i) => `${(i / (pts.length - 1)) * 300},${66 - ((v - lo) / span) * 62}`).join(' ');
     const zero = 66 - ((0 - lo) / span) * 62;
-    h += `<h3>Profit over time</h3><div class="card"><svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none"><line x1="0" x2="300" y1="${zero}" y2="${zero}" stroke="#2a2f3a" stroke-dasharray="4 4"/><polyline fill="none" stroke="${run >= 0 ? '#2ecc71' : '#ff5c5c'}" stroke-width="2" vector-effect="non-scaling-stroke" points="${xy}"/></svg><div class="small">${seq[0].date} to ${seq[seq.length - 1].date} · ${money(run)}</div></div>`;
+    h += `<h3>Profit over time</h3><div class="card"><svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none"><line x1="0" x2="300" y1="${zero}" y2="${zero}" stroke="#2a2a2e" stroke-dasharray="4 4"/><polyline fill="none" stroke="${run >= 0 ? '#2ecc71' : '#ff5c5c'}" stroke-width="2" vector-effect="non-scaling-stroke" points="${xy}"/></svg><div class="small">${seq[0].date} to ${seq[seq.length - 1].date} · ${money(run)}</div></div>`;
   }
   if (settled.length) {
     h += `<h3>By sportsbook</h3><div class="card">${tbl(group((b) => b.book))}</div>`;
