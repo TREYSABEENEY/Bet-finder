@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig } from './lib.mjs';
 import { gameMarkets, propMarkets, scan } from './ev.mjs';
+import { addWeather, updateRefHistory, addRefs } from './factors.mjs';
 import {
   espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
@@ -584,6 +585,21 @@ if (goalies) families.push({ name: 'NHL starting goalies (ESPN + Daily Faceoff)'
 if (official) families.push({ name: `Official NBA injury report (${official.at})`, ok: true, status: `${Object.keys(official.players).length} players`, count: 1, fails: 0 });
 families.push({ name: 'PrizePicks lines (The Odds API, once a day)', ok: ppLines.length > 0, status: ppLines.length ? `${ppLines.length} lines` : 'none pulled yet today', count: 1, fails: 0 });
 families.push({ name: 'Betting splits rows read', ok: splits.rows.length > 0, status: String(splits.rows.length), count: 1, fails: 0 });
+
+// ---------------- Game factors: NFL stadium weather, NBA/NFL referee tendencies ----------------
+{
+  const ff = path.join(DATA, 'cache', 'factors.json');
+  const fc = readJSON(ff, {});
+  fc.geo ||= {}; fc.games ||= {}; fc.days ||= {};
+  try {
+    await addWeather(games, fc);
+    const hist = {};
+    for (const lg of ['NBA', 'NFL']) if (leagues.includes(lg)) hist[lg] = await updateRefHistory(lg, fc);
+    await addRefs(games, fc);
+    console.log(`Weather: ${games.filter((g) => g.wx).length} outdoor NFL games | referees assigned: ${games.filter((g) => g.refInfo).length} games | referee history: ${JSON.stringify(hist)}`);
+  } catch (e) { console.log('Game factors failed:', e.message); }
+  writeJSON(ff, fc);
+}
 
 const latest = {
   updated: t,

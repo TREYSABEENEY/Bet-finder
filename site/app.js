@@ -138,7 +138,9 @@ function propTags(p, e) {
     const isHome = g.home.abbr === p.team;
     if ((isHome && g.homeB2B) || (!isHome && g.awayB2B)) t.push('<span class="tag warn">Back-to-back (tired legs)</span>');
     if ((isHome && g.awayB2B) || (!isHome && g.homeB2B)) t.push('<span class="tag good">Opponent on back-to-back</span>');
-    if (g.weather && !g.indoor) t.push(`<span class="tag info">${esc(g.weather.text)} ${g.weather.temp ?? ''}°</span>`);
+    if (g.wx?.impact && /pass|rec|kick|fg|xp/.test(p.stat)) t.push(`<span class="tag ${e?.side === 'Under' ? 'good' : 'warn'}">${esc(g.wx.notes[0] || 'Bad weather')}</span>`);
+    else if (g.weather && !g.indoor) t.push(`<span class="tag info">${esc(g.weather.text)} ${g.weather.temp ?? ''}°</span>`);
+    if (g.refInfo?.crew?.n >= 15 && Math.abs(g.refInfo.crew.vsLine) >= 3) t.push(`<span class="tag">Refs lean ${g.refInfo.crew.vsLine > 0 ? 'over' : 'under'} (${g.refInfo.crew.vsLine > 0 ? '+' : ''}${g.refInfo.crew.vsLine} pts vs total, ${g.refInfo.crew.n} games)</span>`);
     if (g.lines?.total) t.push(`<span class="tag">Game total ${g.lines.total}</span>`);
     if (g.lines?.spread != null && Math.abs(g.lines.spread) >= 10) t.push('<span class="tag warn">Possible blowout (starters may sit late)</span>');
   }
@@ -215,6 +217,25 @@ function propCard(p) {
 
 const gameById = (id) => (id ? D?.games?.find((g) => g.id === id) : null);
 
+// ---------- Game factors: weather and referees (context for the total; not part of the ranking) ----------
+function wxLine(g) {
+  const w = g.wx; if (!w) return '';
+  return `${w.temp}°F · wind ${w.wind} mph (gusts ${Math.round(w.gust)})${w.rainChance >= 30 ? ` · ${w.rainChance}% rain` : ''}${w.snow > 0 ? ` · ${w.snow}" snow` : ''}`;
+}
+function factorsCard(g) {
+  const parts = [];
+  if (g.wx) parts.push(`<div><b>Weather at kickoff</b> <span class="small">(forecast)</span><div class="small">${wxLine(g)}</div>${(g.wx.notes || []).map((n) => `<span class="tag ${g.wx.impact ? 'warn' : ''}">${esc(n)}</span>`).join(' ')}</div>`);
+  const R = g.refInfo;
+  if (R) {
+    const c = R.crew;
+    const lean = c && c.n >= 15 ? (c.vsLine >= 3 ? 'over' : c.vsLine <= -3 ? 'under' : null) : null;
+    const rows = R.refs.map((r) => `<div class="small">${esc(r.name)}: overs ${r.over}-${r.under} vs the closing total, avg ${r.vsLine >= 0 ? '+' : ''}${r.vsLine} pts${r.fouls != null && R.leagueFouls ? ` · ${r.fouls} fouls/game (league ${R.leagueFouls})` : ''} (${r.n} games)</div>`).join('');
+    parts.push(`<div style="margin-top:${g.wx ? 10 : 0}px"><b>${g.league === 'NFL' ? 'Referee' : 'Referees'}</b> <span class="small">${esc(R.names.join(', '))}</span>${rows}${c ? `<div style="margin-top:4px"><span class="tag ${lean ? 'warn' : ''}">${g.refs.length > 1 ? 'This crew' : 'This ref'} this season: overs ${c.over}-${c.under}, ${c.vsLine >= 0 ? '+' : ''}${c.vsLine} pts vs the total (${c.n} games)${lean ? ` · leans ${lean}` : c.n < 15 ? ' · small sample' : ' · no real lean'}</span></div>` : ''}</div>`);
+  }
+  if (!parts.length) return '';
+  return `<div class="card">${parts.join('')}<div class="small" style="margin-top:6px">Context for the game total. Not used in the pick ranking.</div></div>`;
+}
+
 // ---------- Correlated picks ----------
 function jointHits(a, ea, b, eb) {
   const A = a.hits, B = b.hits;
@@ -249,8 +270,8 @@ function correlated(list) {
         why = 'Passer + scorer on the same team: assists turn into teammate points.';
       else if (a.league === 'NBA' && ea.side === 'Over' && eb.side === 'Over' && g?.lines?.total >= 232)
         why = `High-scoring game (total ${g.lines.total}): overs tend to hit together.`;
-      else if (a.league === 'NFL' && ea.side === 'Under' && eb.side === 'Under' && g?.weather && !g.indoor && /rain|snow|wind/i.test(g.weather.text || ''))
-        why = `Bad weather (${g.weather.text}): yardage unders pair well.`;
+      else if (a.league === 'NFL' && ea.side === 'Under' && eb.side === 'Under' && g?.wx?.impact && has(a, b, ['pass_yds', 'pass_cmp', 'rec_yds', 'rec'], ['pass_yds', 'pass_cmp', 'rec_yds', 'rec', 'rush_rec_yds']))
+        why = `Bad weather (${g.wx.notes[0]}): passing and receiving unders pair well.`;
       if (!why) continue;
       // Check the idea against real games: how often did both hit together, vs what you'd expect if unrelated?
       const j = jointHits(a, ea, b, eb);
@@ -640,6 +661,7 @@ function viewGame(id) {
   </div>
   ${g.state === 'pre' ? screenFor(g.id, `${g.away.abbr} @ ${g.home.abbr}`, g.league) : ''}`;
   if (SOCCER.has(g.league)) return h + soccerPage(g);
+  if (g.state === 'pre') h += factorsCard(g);
   h += seg('gsec', [['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['players', 'Players & Props'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], gameSection);
 
   if (gameSection === 'best') {

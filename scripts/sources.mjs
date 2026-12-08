@@ -34,7 +34,7 @@ export async function espnGames(league, date) {
       statusText: ev.status?.type?.shortDetail,
       home: teamInfo(home),
       away: teamInfo(away),
-      venue: c.venue?.fullName,
+      venue: c.venue?.fullName, city: c.venue?.address ? [c.venue.address.city, c.venue.address.state].filter(Boolean).join(', ') : null,
       indoor: c.venue?.indoor,
       weather: ev.weather ? { text: ev.weather.displayValue, temp: ev.weather.temperature } : null,
       lines: o.provider
