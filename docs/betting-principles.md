@@ -37,7 +37,7 @@ A bet is good only if **your true chance of winning is higher than the break-eve
 - The simple method (multiplicative) is fine for near-even lines. For lopsided lines, the **power method** is more accurate because books shade longshots more (favorite-longshot bias). A 12,600-prop NFL study found the power method fit results better at every book.
 - **Which book is sharpest matters.** For game lines, Pinnacle and Circa are the reference. For props, no single book is sharp on everything. Pinnacle was most accurate on NFL props in the study above, with ESPN BET (now theScore Bet) second and **DraftKings the weakest**. FanDuel and Caesars set many of their own prop numbers and take larger sharp bets, so they move more honestly.
 - Best practice: **average the devigged price from several books**, weighting sharper books more, instead of trusting one.
-- Rufus Peabody blends his own model with the market (in NFL, about 45% model / 55% market). Even the best modelers trust the market more than themselves.
+- Rufus Peabody blends their own model with the market (in NFL, about 45% model / 55% market). Even the best modelers trust the market more than themselves.
 
 ## 3. Closing line value (CLV)
 
@@ -79,7 +79,7 @@ Goblin and Demon picks change these payouts, so the numbers above don't apply to
 2. Look for PrizePicks lines that are **stale or off** compared to the books (e.g., PrizePicks has 22.5 points, books have 23.5 at -120 for the over).
 3. Only play picks whose true chance is above **about 55%**, and preferably 57%+ for a real cushion.
 4. Use **5 or 6-pick Flex** with your strongest picks, since they have the lowest break-even. Avoid 2-pick entries.
-5. **Correlation:** picks from the same game can be linked (QB passing yards Over + his WR receiving yards Over). Positive correlation helps Power plays, but PrizePicks restricts obvious ones. Don't accidentally stack negatively linked picks (two players competing for the same shots).
+5. **Correlation:** picks from the same game can be linked (QB passing yards Over + that QB's WR receiving yards Over). Positive correlation helps Power plays, but PrizePicks restricts obvious ones. Don't accidentally stack negatively linked picks (two players competing for the same shots).
 6. Timing: lines are softest right after injury news and when lineups are confirmed. PrizePicks updates slower than books.
 7. PrizePicks limits winning players too, so don't count on unlimited volume.
 
@@ -129,7 +129,7 @@ Added December 8, 2026 after a second round of research.
 ### The 5 things winning prop bettors actually do
 
 1. **Project minutes / snaps / ice time first, everything else second.** Almost every stat is (playing time) × (rate per minute). When a starter is ruled out, their minutes go to specific teammates. Re-project those teammates before the books do.
-2. **Bet the news window.** Most edge is in the first few minutes (NBA, NHL) or first few days (NFL) after a role change. A PFF example: the market priced Bears TE Cole Kmet as a backup for two extra weeks after he became the starter.
+2. **Bet the news window.** Most edge is in the first few minutes (NBA, NHL) or first few days (NFL) after a role change. A PFF example: the market priced Bears TE Cole Kmet as a backup for two extra weeks after becoming the starter.
 3. **Think in distributions, not averages.** A projection of 8.1 points doesn't mean "under 9.5." The player still clears 9.5 maybe 35% of the time, which is a good bet at +220 (31% break-even). The reverse is also true: an average above the line can still be a bad over.
 4. **Check that the prop agrees with the game total and spread.** If a game total drops 3 points on weather or injury news but the player props didn't move, the unders are usually stale value.
 5. **Shop and compare to the sharp books.** Prop odds update slowly and differ more across books than game lines. FanDuel and Caesars set many of their own prop numbers. DraftKings, Caesars and BetMGM sometimes share a feed, so one outlier book is the tell.
@@ -177,13 +177,13 @@ Added December 8, 2026 after a second round of research.
 
 ### Correlation (for PrizePicks and same-game entries)
 
-- Positive pairs: a QB's passing yards Over with his top WR's receiving yards Over. A team's best scorer Over with the game total going Over.
+- Positive pairs: a QB's passing yards Over with that QB's top WR's receiving yards Over. A team's best scorer Over with the game total going Over.
 - Negative pairs: two teammates both needing the same touches (two RBs, two ball-dominant guards). A star's points Over with an opposing goalie's saves Under.
 - PrizePicks blocks many obvious positive pairs. What's left is usually avoiding bad combinations rather than finding great ones.
 
 ### Things winners ignore or discount
 
-- "He's hit the over in 8 of his last 10." Books know. Only useful if the role changed.
+- "Hit the over in 8 of the last 10." Books know. Only useful if the role changed.
 - Picks from touts and "lock of the day" accounts.
 - Revenge games, "he's due," and other stories without numbers.
 - Official box-score quirks: bets settle on the official stat, even when a broadcast tracker shows something different.
@@ -202,7 +202,7 @@ These are suggestions only. Nothing in the app was changed in this research.
 6. **Use quarter-Kelly sizing** instead of the fixed 0.5 to 2 unit rule. For PrizePicks entries, compute Kelly on the whole entry using the payout table, which will usually suggest less than 1 unit.
 7. **Shrink edges toward zero** before showing them (e.g., show half the raw edge, or require 57%+ for a "strong" label). Everyone overestimates their edge.
 8. **Treat hit rates as context, not a signal.** Keep L5/L10 visible but don't let them raise a pick's rating unless minutes or role changed.
-9. **Flag same-game correlation** in the slip builder: good pairs (QB + his WR overs) and bad pairs (two teammates' overs competing for the same stat).
+9. **Flag same-game correlation** in the slip builder: good pairs (QB + that QB's WR overs) and bad pairs (two teammates' overs competing for the same stat).
 10. **Add a bet log** with price taken, closing price and result, so Trey can see real ROI and CLV over time.
 11. **Mark news-driven line moves** separately from momentum moves, using the existing injury feed.
 
