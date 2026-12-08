@@ -66,6 +66,13 @@ jobs:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # GitHub's Pages service sometimes can't find the upload for a few seconds. Try once more.
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - id: deploy2
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
 
   # GitHub's own schedule hasn't started, so each manual run queues the next one
   # about 5 minutes later (approved by trey). The chain only continues from manual runs.

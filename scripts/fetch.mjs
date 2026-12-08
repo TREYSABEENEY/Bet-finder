@@ -328,7 +328,8 @@ for (const [id, k] of Object.entries(picks)) {
 function summarize(list) {
   const done = list.filter((k) => k.result && k.result.outcome !== 'void');
   const w = done.filter((k) => k.result.outcome === 'win').length, l = done.filter((k) => k.result.outcome === 'loss').length;
-  const clv = list.filter((k) => k.close?.prob != null && new Date(k.close.t) < new Date(k.start).getTime() + 60e3 && k.close.t !== k.t);
+  // Closing line value only counts once the game has started (the last pregame price is the close).
+  const clv = list.filter((k) => k.close?.prob != null && now > new Date(k.start) && k.close.t !== k.t);
   return {
     picks: list.length, wins: w, losses: l, pushes: done.length - w - l, pending: list.filter((k) => !k.result).length,
     winPct: w + l ? round(w / (w + l)) : null,
