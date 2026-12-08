@@ -208,7 +208,7 @@ function propCard(p) {
     <div class="row" style="margin-top:10px;justify-content:flex-end;flex-wrap:wrap">
       <button class="mini" data-ppline="${esc(pid(p))}">PrizePicks line different?</button>
       <button class="mini" data-pick="${esc(pid(p))}" data-side="${side}">${inSlip ? '✓ In slip' : '+ Slip'}</button>
-      <button class="mini" data-log='${esc(JSON.stringify({ league: p.league, kind: p.statLabel, desc: `${p.player} ${side === 'Over' ? 'More' : 'Less'} ${e ? e.line : p.dk.line} ${p.statLabel}`, edge: e ? +(e.edge * 100).toFixed(1) : '' }))}'>+ My Bets</button>
+      <button class="mini" data-log='${esc(JSON.stringify({ league: p.league, kind: p.statLabel, desc: `${p.player} ${side === 'Over' ? 'More' : 'Less'} ${e ? e.line : p.dk.line} ${p.statLabel}`, edge: e ? +(e.edge * 100).toFixed(1) : '', ref: JSON.stringify({ t: 'P', k: `${p.league}|${p.athleteId}|${p.stat}`, stat: p.stat, side, line: e ? e.line : p.dk.line, prob: +(probFor(p, side) ?? 0).toFixed(3) || null, start: gameById(p.gameId)?.start || null }) }))}'>+ My Bets</button>
     </div>
   </div>`;
 }
@@ -387,7 +387,10 @@ function evCard(x) {
   const unit$ = (S.bankroll || 0);
   const stake = Math.max(0, Math.round(x.kelly * unit$ * 100) / 100);
   const desc = betName(x);
-  const log = { book: BOOKS[x.book] || 'Other', league: x.league, kind: x.kind === 'prop' ? x.market : x.market, desc: `${desc} ${odds(x.price)}`, stake: stake || '', toWin: stake ? (stake * decOdds(x.price)).toFixed(2) : '', edge: (x.ev * 100).toFixed(1) };
+  const ref = x.kind === 'prop'
+    ? { t: 'P', k: x.athleteId ? `${x.league}|${x.athleteId}|${(D.props || []).find((p) => p.athleteId === x.athleteId && p.statLabel === x.market)?.stat || ''}` : null, stat: (D.props || []).find((p) => p.athleteId === x.athleteId && p.statLabel === x.market)?.stat || null, side: x.side, line: x.point, price: x.price, prob: x.fairP, start: x.start }
+    : { t: 'G', gameId: x.gameId, market: x.market, i: x.sides.indexOf(x.side), point: x.point, price: x.price, prob: x.fairP, start: x.start };
+  const log = { book: BOOKS[x.book] || 'Other', league: x.league, kind: x.kind === 'prop' ? x.market : x.market, desc: `${desc} ${odds(x.price)}`, stake: stake || '', toWin: stake ? (stake * decOdds(x.price)).toFixed(2) : '', edge: (x.ev * 100).toFixed(1), ref: JSON.stringify(ref) };
   return `<div class="evc">
     <div class="evtop"><span class="lgb">${esc(x.league)}</span><span class="small">${esc(x.game)} · ${when({ start: x.start })}</span><span class="evpct ${x.ev >= 0.03 ? 'hi' : ''}">+${(x.ev * 100).toFixed(1)}% EV</span></div>
     <div class="evmain">
@@ -800,7 +803,39 @@ function appRecord() {
   </div>`;
 }
 
+// Closing line value for bets tracked from the app: compares what you got with DraftKings' last price before the game.
+let CLOSING = null, closingAt = 0;
+function loadClosing() {
+  if (Date.now() - closingAt < 5 * 60e3) return;
+  closingAt = Date.now();
+  fetch('data/closing.json?t=' + Date.now()).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { CLOSING = j; if (S.tab === 'log') render(); } }).catch(() => {});
+}
+function devigN(arr) { const q = arr.map((a) => impl(a)); if (q.some((x) => x == null)) return null; const t = q.reduce((a, b) => a + b, 0); return q.map((x) => x / t); }
+function clvOf(b) {
+  let r; try { r = b.ref ? JSON.parse(b.ref) : null; } catch { r = null; }
+  if (!r || !CLOSING) return null;
+  if (r.t === 'P') {
+    const c = r.k && CLOSING[`P|${r.k}`]; if (!c) return null;
+    const fo = overAt(c.fairOver, c.line, r.line, r.stat); if (fo == null) return null;
+    const p = r.side === 'Over' ? fo : 1 - fo;
+    // Sportsbook bet: value vs the closing fair price. PrizePicks: closing chance vs the chance when you picked.
+    return r.price != null ? { v: p * decOdds(r.price) - 1, kind: 'ev', close: p, moved: c.line !== r.line ? c.line : null } : r.prob ? { v: p - r.prob, kind: 'pts', close: p, moved: c.line !== r.line ? c.line : null } : null;
+  }
+  if (r.t === 'G') {
+    const c = CLOSING[`G|${r.gameId}`]; if (!c || r.price == null) return null;
+    let p = null, moved = null;
+    if (r.market === 'Moneyline') { const f = c.drawML != null ? devigN([c.awayML, c.homeML, c.drawML]) : devigN([c.awayML, c.homeML]); p = f ? f[r.i] : null; }
+    else if (r.market === 'Spread') { const awayPt = c.homeSpread != null ? -c.homeSpread : null; if (awayPt === r.point) { const f = devigN([c.awaySpreadOdds, c.homeSpreadOdds]); p = f ? f[r.i] : null; } else moved = awayPt; }
+    else if (r.market === 'Total') { if (c.total === r.point) { const f = devigN([c.overOdds, c.underOdds]); p = f ? f[r.i] : null; } else moved = c.total; }
+    if (p == null) return moved != null ? { v: null, moved } : null;
+    return { v: p * decOdds(r.price) - 1, kind: 'ev', close: p };
+  }
+  return null;
+}
+const clvTag = (c) => !c ? '' : c.v == null ? `<span class="tag">Closing line moved to ${c.moved}</span>` : `<span class="tag ${c.v > 0.001 ? 'good' : c.v < -0.001 ? 'bad' : ''}">${c.v > 0.001 ? 'Beat the close' : c.v < -0.001 ? 'Behind the close' : 'Even with the close'} ${c.v >= 0 ? '+' : ''}${(c.v * 100).toFixed(1)}%${c.kind === 'pts' ? ' pts' : ''}</span>`;
+
 function viewLog() {
+  loadClosing();
   const list = bets.filter(inLeague).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const settled = list.filter((b) => b.result === 'win' || b.result === 'loss');
   const staked = settled.reduce((s, b) => s + Number(b.stake), 0);
@@ -818,7 +853,12 @@ function viewLog() {
     <div class="card"><div class="small">Record</div><div class="big">${wins}-${settled.length - wins}</div></div>
     <div class="card"><div class="small">ROI</div><div class="big">${staked ? ((pl / staked) * 100).toFixed(1) + '%' : '–'}</div></div>
     <div class="card"><div class="small">1 unit (1% of $${S.bankroll})</div><div class="big">$${unit.toFixed(2)}</div></div>
-  </div>` + appRecord() + `<h2>Your bets</h2>
+  </div>` + appRecord() + (() => {
+    const cl = list.map(clvOf).filter((c) => c && c.v != null);
+    if (!cl.length) return '';
+    const beat = cl.filter((c) => c.v > 0.001).length, avg = cl.reduce((a, c) => a + c.v, 0) / cl.length;
+    return `<h3>Closing line value (your tracked bets)</h3><div class="card"><div class="between"><div><b class="${beat / cl.length >= 0.5 ? 'green' : 'red'}">Beat the close on ${beat}/${cl.length}</b><div class="small">Average ${avg >= 0 ? '+' : ''}${(avg * 100).toFixed(1)}% vs DraftKings' last price before the game. Beating the close more often than not is the best sign your bets are sharp, even before results come in.</div></div></div></div>`;
+  })() + `<h2>Your bets</h2>
   <div class="note" style="margin-top:10px"><b>Bankroll guide:</b> bet 0.5 to 2 units per entry based on the edge shown on each pick. Never more than 5% of your bankroll on one day's slate. If you drop 20%, cut your unit size until you're back.</div>
   <div class="row" style="gap:8px;margin:10px 0"><button class="primary" id="addBet">+ Log a bet</button><button class="ghost" id="exportBets">Back up</button><button class="ghost" id="importBets">Import / Restore</button></div>`;
   if (settled.length >= 2) {
@@ -836,7 +876,7 @@ function viewLog() {
     const withEdge = settled.filter((b) => b.edge !== '' && b.edge != null);
     if (withEdge.length >= 5) h += `<h3>Did the edge work?</h3><div class="card">${tbl(group((b) => (Number(b.edge) > 0 ? 'Picks with an edge' : 'Picks without an edge')))}</div>`;
   }
-  h += `<h3>History</h3>` + (list.map((b) => `<div class="card" data-edit="${b.id}"><div class="between"><div><div class="name">${esc(b.desc)}</div><div class="small">${esc(b.date)} · ${esc(b.book)} · ${esc(b.league)} · ${esc(b.kind || '')} · ${money(Number(b.stake))}</div></div>
+  h += `<h3>History</h3>` + (list.map((b) => `<div class="card" data-edit="${b.id}"><div class="between"><div><div class="name">${esc(b.desc)}</div><div class="small">${esc(b.date)} · ${esc(b.book)} · ${esc(b.league)} · ${esc(b.kind || '')} · ${money(Number(b.stake))}</div>${clvTag(clvOf(b)) ? `<div style="margin-top:4px">${clvTag(clvOf(b))}</div>` : ''}</div>
     <span class="tag ${b.result === 'win' ? 'good' : b.result === 'loss' ? 'bad' : ''}">${b.result === 'pending' ? 'Pending' : b.result === 'push' ? 'Push' : money(profit(b))}</span></div></div>`).join('') || '<div class="empty">No bets yet. Tap "+ Add to My Bets" on any pick, or "Log a bet".</div>');
   return h;
 }

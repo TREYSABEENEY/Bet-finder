@@ -599,6 +599,29 @@ const latest = {
   unknownStats: unknown,
 };
 writeJSON(path.join(OUT, 'latest.json'), latest);
+
+// ---------------- Closing lines (for "did you beat the close?" on your own bets) ----------------
+// The last DraftKings price seen before each game starts. Frozen once the game begins; kept 4 days.
+{
+  const cf = path.join(DATA, 'cache', 'closing.json');
+  const closing = readJSON(cf, {});
+  const startOf = new Map(games.map((g) => [g.id, g.start]));
+  for (const g of games) {
+    if (g.state !== 'pre' || !g.lines || new Date(g.start) <= now) continue;
+    const L = g.lines;
+    closing[`G|${g.id}`] = { t, start: g.start, homeSpread: L.spread ?? null, homeSpreadOdds: L.homeSpreadOdds ?? null, awaySpreadOdds: L.awaySpreadOdds ?? null,
+      awayML: L.awayML ?? null, homeML: L.homeML ?? null, drawML: L.drawML ?? null, total: L.total ?? null, overOdds: L.overOdds ?? null, underOdds: L.underOdds ?? null };
+  }
+  for (const p of props) {
+    const st = startOf.get(p.gameId);
+    if (p.live || p.stale || !st || new Date(st) <= now || p.dk?.fairOver == null) continue;
+    closing[`P|${p.league}|${p.athleteId}|${p.stat}`] = { t, start: st, line: p.dk.line, fairOver: round(p.dk.fairOver) };
+  }
+  for (const [k, v] of Object.entries(closing)) if (now - new Date(v.start) > 4 * 24 * HOUR) delete closing[k];
+  writeJSON(cf, closing);
+  // Only closed (started) games go to the app.
+  writeJSON(path.join(OUT, 'closing.json'), Object.fromEntries(Object.entries(closing).filter(([, v]) => new Date(v.start) <= now)));
+}
 writeJSON(path.join(DATA, 'history.json'), history);
 writeJSON(path.join(DATA, 'picks.json'), picks);
 writeJSON(path.join(DATA, 'cache', 'board.json'), boardStore);
