@@ -2,7 +2,7 @@
 // Output: site/data/latest.json (what the app reads). Cache + history live in data/ (kept between runs).
 import fs from 'node:fs';
 import path from 'node:path';
-import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool } from './lib.mjs';
+import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig } from './lib.mjs';
 import {
   espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
@@ -28,6 +28,9 @@ const tomorrow = new Date(gameDay.getTime() + 24 * HOUR);
 const state = readJSON(path.join(DATA, 'state.json'), {});
 state.oddsApi ||= {}; state.ppPulled ||= {};
 const history = readJSON(path.join(DATA, 'history.json'), {});
+// Every pick the app has shown (edge over the default 54.2% break-even), with its closing price and result.
+const picks = readJSON(path.join(DATA, 'picks.json'), {});
+const gameOver = (k) => now - new Date(k.start) > (k.league === 'NFL' ? 4.5 : 3.5) * HOUR;
 const ppStore = readJSON(path.join(DATA, 'cache', 'prizepicks.json'), {}); // { NBA: { day, lines } }
 const names = readJSON(path.join(DATA, 'cache', 'athletes.json'), {}); // "NBA|id" -> { name, key, team }
 const ODDS_KEY = process.env.ODDS_API_KEY || '';
@@ -36,7 +39,7 @@ const MAX_LOGS_PER_RUN = Number(process.env.MAX_LOGS_PER_RUN || 150);
 const PP_DAILY_CREDITS = Number(process.env.PP_DAILY_CREDITS || 14);
 const leagues = (process.env.LEAGUES || 'NBA,NFL,NHL').split(',');
 
-const games = [], injuries = [], dkProps = [], ppLines = [], unknown = {};
+const games = [], injuries = [], dkProps = [], ppLines = [], bookLines = [], unknown = {};
 const b2b = new Set();
 
 for (const lg of leagues) {
@@ -73,13 +76,14 @@ for (const lg of leagues) {
   dkProps.push(...dk.props);
 
   // PrizePicks lines via The Odds API: once per game day per league (after 7am PT), within the daily credit budget.
-  if (ODDS_KEY && ppStore[lg]?.day !== dayKey && now.getUTCHours() >= 15) {
+  // (After 18 UTC = 10 AM PT / 1 PM ET: lines are up and closer to game time. "books" = other sportsbooks priced in the same call.)
+  if (ODDS_KEY && (ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= 18) {
     const pp = await oddsApiPrizePicks(lg, ODDS_KEY, PP_DAILY_CREDITS);
-    ppStore[lg] = { day: dayKey, at: t, lines: pp.lines };
+    ppStore[lg] = { day: dayKey, at: t, lines: pp.lines, books: pp.books };
     state.ppPulled[lg] = dayKey;
     if (pp.remaining != null && Number.isFinite(pp.remaining)) state.creditsLeft = pp.remaining;
   }
-  if (ppStore[lg]?.day === dayKey) ppLines.push(...ppStore[lg].lines);
+  if (ppStore[lg]?.day === dayKey) { ppLines.push(...ppStore[lg].lines); bookLines.push(...(ppStore[lg].books || [])); }
 
   // Backup game lines from The Odds API, only when ESPN is missing them (max every 12 hours).
   const missing = lgGames.filter((g) => g.state === 'pre' && !g.lines);
@@ -138,7 +142,9 @@ for (const lg of leagues) {
   const lf = path.join(DATA, 'cache', `logs-${lg}.json`);
   const cache = readJSON(lf, {});
   const ids = [...new Set(dkProps.filter((p) => p.league === lg).map((p) => p.athleteId))];
-  const todo = ids.filter((id) => !cache[id] || now - new Date(cache[id].at) > 12 * HOUR).slice(0, MAX_LOGS_PER_RUN);
+  // Players with an app pick whose game ended but no result yet: refresh their log so the pick can be graded.
+  const toGrade = [...new Set(Object.values(picks).filter((k) => k.league === lg && !k.result && gameOver(k) && (!cache[k.athleteId] || new Date(cache[k.athleteId].at) < new Date(k.start).getTime() + 3 * HOUR)).map((k) => k.athleteId))];
+  const todo = [...new Set([...toGrade.filter((id) => !cache[id] || now - new Date(cache[id].at) > 30 * 60e3), ...ids.filter((id) => !cache[id] || now - new Date(cache[id].at) > 12 * HOUR)])].slice(0, MAX_LOGS_PER_RUN);
   let logNames = null;
   await pool(todo, 6, async (id) => {
     const log = await espnGameLog(lg, id);
@@ -171,6 +177,35 @@ for (const i of injuries) if (/^out$|doubtful/i.test(i.status || '')) (outByTeam
 const injByKey = new Map(injuries.map((i) => [`${i.league}|${i.key}`, i]));
 const ppIndex = new Map(ppLines.map((l) => [`${l.league}|${l.key}|${l.stat}`, l]));
 const gameById = new Map(games.map((g) => [g.id, g]));
+const booksByKey = new Map();
+for (const b of bookLines) (booksByKey.get(`${b.league}|${b.key}|${b.stat}`) || booksByKey.set(`${b.league}|${b.key}|${b.stat}`, []).get(`${b.league}|${b.key}|${b.stat}`)).push(b);
+const BOOK_NAME = { fanduel: 'FanDuel', betmgm: 'BetMGM', williamhill_us: 'Caesars', pinnacle: 'Pinnacle', betrivers: 'BetRivers', espnbet: 'theScore', draftkings: 'DraftKings' };
+// Second opinion: what the other sportsbooks think, measured at DraftKings' line.
+// DraftKings ranked weakest on prop accuracy in the research, so its price is averaged with the others.
+// We keep how far the other books were from DraftKings at pull time ("gap") and add it to DraftKings' live price,
+// so later DraftKings moves (injury news) still count.
+function consensus(p, key) {
+  const rows = booksByKey.get(`${p.league}|${key}|${p.stat}`);
+  if (!rows?.length) return null;
+  const atDk = (b) => overProbAtLine(devig(b.over, b.under), b.line, p.line, p.stat);
+  const dkSnap = rows.filter((b) => b.book === 'draftkings').map(atDk)[0];
+  const others = [];
+  const seen = new Set();
+  for (const b of rows) {
+    if (b.book === 'draftkings' || seen.has(b.book)) continue;
+    // Prefer each book's line closest to DraftKings' line (alternate lines shift less accurately).
+    const best = rows.filter((x) => x.book === b.book).sort((x, y) => Math.abs(x.line - p.line) - Math.abs(y.line - p.line))[0];
+    seen.add(b.book);
+    const f = atDk(best);
+    if (f != null && Number.isFinite(f)) others.push({ book: BOOK_NAME[b.book] || b.book, line: best.line, fair: round(f) });
+  }
+  if (!others.length) return null;
+  const avg = others.reduce((s, x) => s + x.fair, 0) / others.length;
+  const gap = avg - (dkSnap ?? p.fairOver);
+  const w = others.length / (others.length + 1); // DraftKings counts as one book of the group
+  const fair = Math.min(0.97, Math.max(0.03, p.fairOver + gap * w));
+  return { books: others, gap: round(gap), fair: round(fair) };
+}
 
 const props = dkProps.map((p) => {
   const who = names[`${p.league}|${p.athleteId}`] || {};
@@ -183,6 +218,8 @@ const props = dkProps.map((p) => {
   const pp = ppIndex.get(`${p.league}|${key}|${p.stat}`);
   const ppLine = pp ? pp.line : null;
   const line = ppLine ?? p.line;
+  const mkt = consensus(p, key);
+  const fairDk = mkt ? mkt.fair : p.fairOver; // best estimate of the true chance at DraftKings' line
   const inj = injByKey.get(`${p.league}|${key}`);
   const first = firstToday(`DK|${p.league}|${p.athleteId}|${p.stat}`);
   return {
@@ -196,13 +233,14 @@ const props = dkProps.map((p) => {
     live: g?.state === 'in',
     stat: p.stat,
     statLabel: STAT_LABEL[p.stat] || p.stat,
-    dk: { line: p.line, over: p.over, under: p.under, fairOver: round(p.fairOver), openLine: p.openLine, openFairOver: round(p.openFairOver), updated: p.updated },
+    market: mkt,
+    dk: { line: p.line, over: p.over, under: p.under, fairOver: round(fairDk), dkFair: round(p.fairOver), openLine: p.openLine, openFairOver: round(p.openFairOver), updated: p.updated },
     // Live prices move every few minutes, so a live price ESPN hasn't touched in 30+ minutes is likely old.
     // (Pregame prices often sit unchanged for hours and still match DraftKings, so age alone isn't used there.)
     stale: g?.state === 'in' && oddsAgeMin(p.updated) > 30,
     pp: ppLine != null ? { line: ppLine } : null,
     line,
-    fairOver: round(overProbAtLine(p.fairOver, p.line, line, p.stat)),
+    fairOver: round(overProbAtLine(fairDk, p.line, line, p.stat)),
     injury: inj ? { status: inj.status, note: inj.note } : null,
     teammatesOut: team ? (outByTeam[`${p.league}|${team.name}`] || []).filter((n) => normName(n) !== key).slice(0, 6) : [],
     hits: hitRates(p.league, p.athleteId, p.stat, line, opp?.abbr),
@@ -252,6 +290,65 @@ for (const g of games) {
     .map((r) => ({ ...r, open: firstToday(`S|${r.game}|${r.market}|${r.side}`)?.[1] ?? null }));
 }
 
+// ---------------- Track the app's own picks ----------------
+// A pick = a starter's prop whose fair chance beats the default 54.2% break-even, before the game starts.
+// While the game hasn't started we keep updating the "closing" chance for that same side and line,
+// so after the game we know whether the pick beat the closing line (CLV) and whether it won.
+const BE = 0.542;
+for (const p of props) {
+  const g = gameById.get(p.gameId);
+  if (!g || g.state !== 'pre' || p.role !== 'key' || p.stale || p.fairOver == null) continue;
+  if (p.injury && /out|doubtful|suspend/i.test(p.injury.status || '')) continue;
+  const id = `${p.gameId}|${p.athleteId}|${p.stat}`;
+  const closeOver = overProbAtLine(p.dk.fairOver, p.dk.line, picks[id]?.line ?? p.line, p.stat);
+  if (!picks[id]) {
+    const side = p.fairOver >= 0.5 ? 'Over' : 'Under';
+    const prob = side === 'Over' ? p.fairOver : 1 - p.fairOver;
+    if (prob - BE <= 0) continue;
+    picks[id] = { league: p.league, gameId: p.gameId, athleteId: p.athleteId, player: p.player, team: p.team, opp: p.opp, stat: p.stat, statLabel: p.statLabel,
+      start: g.start, t, line: p.line, src: p.pp ? 'PrizePicks' : 'DraftKings', side, prob: round(prob), books: p.market?.books?.length || 0 };
+  }
+  const k = picks[id];
+  k.close = { t, prob: round(k.side === 'Over' ? closeOver : 1 - closeOver), dkLine: p.dk.line };
+}
+for (const [id, k] of Object.entries(picks)) {
+  if (now - new Date(k.start) > 60 * 24 * HOUR) { delete picks[id]; continue; }
+  if (k.result || !gameOver(k)) continue;
+  const games0 = logs[k.league]?.[k.athleteId]?.games || [];
+  const row = games0.find((x) => x.id === k.gameId) || games0.find((x) => !x.id && Math.abs(new Date(x.date) - new Date(k.start)) < 12 * HOUR);
+  if (row && row[k.stat] != null) {
+    const v = row[k.stat];
+    k.result = { value: v, outcome: v === k.line ? 'push' : (v > k.line) === (k.side === 'Over') ? 'win' : 'loss' };
+  } else if (now - new Date(k.start) > 48 * HOUR) {
+    k.result = { value: null, outcome: 'void' }; // didn't play or no stats: PrizePicks voids these
+  }
+}
+function summarize(list) {
+  const done = list.filter((k) => k.result && k.result.outcome !== 'void');
+  const w = done.filter((k) => k.result.outcome === 'win').length, l = done.filter((k) => k.result.outcome === 'loss').length;
+  const clv = list.filter((k) => k.close?.prob != null && new Date(k.close.t) < new Date(k.start).getTime() + 60e3 && k.close.t !== k.t);
+  return {
+    picks: list.length, wins: w, losses: l, pushes: done.length - w - l, pending: list.filter((k) => !k.result).length,
+    winPct: w + l ? round(w / (w + l)) : null,
+    expectedPct: done.length ? round(done.reduce((s, k) => s + k.prob, 0) / done.length) : null,
+    clvAvg: clv.length ? round(clv.reduce((s, k) => s + (k.close.prob - k.prob), 0) / clv.length) : null,
+    beatClose: clv.length ? round(clv.filter((k) => k.close.prob > k.prob + 0.001).length / clv.length) : null,
+    clvN: clv.length,
+  };
+}
+const allPicks = Object.values(picks);
+const record = {
+  since: allPicks.reduce((m, k) => (!m || k.t < m ? k.t : m), null),
+  breakeven: BE,
+  all: summarize(allPicks),
+  week: summarize(allPicks.filter((k) => now - new Date(k.start) < 7 * 24 * HOUR)),
+  byLeague: Object.fromEntries(leagues.map((lg) => [lg, summarize(allPicks.filter((k) => k.league === lg))])),
+  bySide: { Over: summarize(allPicks.filter((k) => k.side === 'Over')), Under: summarize(allPicks.filter((k) => k.side === 'Under')) },
+  byBooks: { checked: summarize(allPicks.filter((k) => k.books > 0)), dkOnly: summarize(allPicks.filter((k) => !k.books)) },
+  recent: allPicks.filter((k) => k.result && k.result.outcome !== 'void').sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 40)
+    .map((k) => ({ player: k.player, league: k.league, stat: k.statLabel, side: k.side, line: k.line, prob: k.prob, close: k.close?.prob ?? null, value: k.result.value, outcome: k.result.outcome, start: k.start })),
+};
+
 const families = [];
 for (const s of sourceLog) {
   const fam = s.name.replace(/ \d{8}$/, '');
@@ -271,10 +368,12 @@ const latest = {
   injuries,
   props,
   splits: splits.rows,
+  record,
   unknownStats: unknown,
 };
 writeJSON(path.join(OUT, 'latest.json'), latest);
 writeJSON(path.join(DATA, 'history.json'), history);
+writeJSON(path.join(DATA, 'picks.json'), picks);
 writeJSON(path.join(DATA, 'state.json'), state);
 writeJSON(path.join(DATA, 'cache', 'prizepicks.json'), ppStore);
 writeJSON(path.join(DATA, 'cache', 'athletes.json'), names);
@@ -284,6 +383,8 @@ for (const lg of leagues) {
   const ages = props.filter((p) => p.league === lg).map((p) => oddsAgeMin(p.dk.updated)).sort((a, b) => a - b);
   if (ages.length) console.log(`Odds age ${lg}: ${ages.length} props, median ${Math.round(ages[ages.length >> 1])} min, stale ${props.filter((p) => p.league === lg && p.stale).length}`);
 }
+console.log('App pick record:', JSON.stringify(record.all), '| with other books:', props.filter((p) => p.market).length, 'props');
+console.log('Other-book sample:', props.filter((p) => p.market).slice(0, 3).map((p) => `${p.player} ${p.stat} ${p.dk.line} DK ${p.dk.dkFair} -> ${p.dk.fairOver} [${p.market.books.map((b) => b.book + ' ' + b.line + ' ' + b.fair).join(', ')}]`).join(' | '));
 console.log('Unknown stat names:', JSON.stringify(unknown));
 console.log('Sample players:', props.slice(0, 5).map((p) => `${p.player} (${p.team}, ${p.role})`).join(', '));
 for (const s of families) console.log(`${s.ok ? 'OK  ' : 'FAIL'} ${s.name} (${s.count} calls, ${s.fails} failed) ${s.fails ? s.status : ''}`);

@@ -154,6 +154,8 @@ export const PP_MARKETS = {
   NFL: ['player_pass_yds', 'player_reception_yds'],
   NHL: [],
 };
+// Other sportsbooks priced in the same request (up to 10 books cost the same as 1). Used as a second opinion on DraftKings.
+export const CONSENSUS_BOOKS = ['fanduel', 'betmgm', 'williamhill_us', 'pinnacle', 'betrivers', 'espnbet', 'draftkings'];
 const ODDS_MARKET_STAT = {
   player_points: 'pts', player_rebounds: 'reb', player_assists: 'ast', player_threes: 'threes', player_points_rebounds_assists: 'pra',
   player_pass_yds: 'pass_yds', player_reception_yds: 'rec_yds', player_rush_yds: 'rush_yds', player_receptions: 'rec',
@@ -161,28 +163,40 @@ const ODDS_MARKET_STAT = {
 };
 export async function oddsApiPrizePicks(league, apiKey, maxCredits) {
   const markets = PP_MARKETS[league] || [];
-  if (!apiKey || !markets.length) return { lines: [], spent: 0, remaining: null };
+  if (!apiKey || !markets.length) return { lines: [], books: [], spent: 0, remaining: null };
   const L = LEAGUES[league];
   const evs = await getJSON(`https://api.the-odds-api.com/v4/sports/${L.odds}/events?apiKey=${encodeURIComponent(apiKey)}`, { name: `The Odds API ${league} events` });
-  if (!Array.isArray(evs)) return { lines: [], spent: 0, remaining: null };
+  if (!Array.isArray(evs)) return { lines: [], books: [], spent: 0, remaining: null };
   const soon = evs.filter((e) => new Date(e.commence_time) - Date.now() < 30 * 3600e3 && new Date(e.commence_time) > Date.now());
-  const lines = [];
+  const lines = [], books = [];
   let spent = 0, remaining = null;
   for (const e of soon) {
     if (spent + markets.length > maxCredits) break;
-    const url = `https://api.the-odds-api.com/v4/sports/${L.odds}/events/${e.id}/odds?apiKey=${encodeURIComponent(apiKey)}&markets=${markets.join(',')}&bookmakers=prizepicks&oddsFormat=american`;
+    const url = `https://api.the-odds-api.com/v4/sports/${L.odds}/events/${e.id}/odds?apiKey=${encodeURIComponent(apiKey)}&markets=${markets.join(',')}&bookmakers=${['prizepicks', ...CONSENSUS_BOOKS].join(',')}&oddsFormat=american`;
     const r = await fetch(url).catch(() => null);
     if (!r || !r.ok) { sourceLogPush(`PrizePicks via The Odds API ${league}`, false, r ? r.status : 'network'); continue; }
     remaining = Number(r.headers.get('x-requests-remaining'));
     spent += Number(r.headers.get('x-requests-last') || markets.length);
     const j = await r.json();
     sourceLogPush(`PrizePicks via The Odds API ${league}`, true, 200);
-    for (const b of j.bookmakers || []) for (const m of b.markets || []) for (const o of m.outcomes || []) {
-      if (o.name !== 'Over') continue;
-      lines.push({ league, player: o.description, key: normName(o.description), stat: ODDS_MARKET_STAT[m.key], line: o.point, home: e.home_team, away: e.away_team });
+    for (const b of j.bookmakers || []) for (const m of b.markets || []) {
+      if (b.key === 'prizepicks') {
+        for (const o of m.outcomes || []) {
+          if (o.name !== 'Over') continue;
+          lines.push({ league, player: o.description, key: normName(o.description), stat: ODDS_MARKET_STAT[m.key], line: o.point, home: e.home_team, away: e.away_team });
+        }
+        continue;
+      }
+      // Sportsbook prices: pair each player's Over and Under at the same line.
+      const by = {};
+      for (const o of m.outcomes || []) (by[`${o.description}|${o.point}`] ||= {})[o.name] = o;
+      for (const x of Object.values(by)) {
+        if (!x.Over || !x.Under) continue;
+        books.push({ league, book: b.key, key: normName(x.Over.description), stat: ODDS_MARKET_STAT[m.key], line: x.Over.point, over: x.Over.price, under: x.Under.price, at: m.last_update || b.last_update });
+      }
     }
   }
-  return { lines, spent, remaining };
+  return { lines, books, spent, remaining };
 }
 
 // ---------------- DraftKings public betting splits ----------------
@@ -328,7 +342,7 @@ export async function espnGameLog(league, athleteId) {
     return null;
   };
   const out = { names, games: games.slice(0, 20).map((g) => {
-    const row = { date: g.date, opp: g.opp };
+    const row = { id: g.id, date: g.date, opp: g.opp };
     for (const [code, parts] of Object.entries(LOG_COLS)) {
       let sum = 0, ok = true;
       for (const opts of parts) { const v = val(g, opts); if (v == null) { ok = false; break; } sum += v; }

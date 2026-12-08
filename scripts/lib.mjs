@@ -86,7 +86,13 @@ export function devig(oddsA, oddsB) {
   const a = americanToProb(oddsA);
   const b = americanToProb(oddsB);
   if (a == null || b == null) return null;
-  return a / (a + b);
+  // Power method: find k so a^k + b^k = 1. Books shade the longshot side more than the favorite,
+  // and this removes the cut the way the research found fits real results best. Near-even lines come out the same.
+  if (a + b <= 1) return a / (a + b);
+  let lo = 1, hi = 3;
+  for (let i = 0; i < 40; i++) { const k = (lo + hi) / 2; if (a ** k + b ** k > 1) lo = k; else hi = k; }
+  const k = (lo + hi) / 2;
+  return a ** k / (a ** k + b ** k);
 }
 
 // Standard normal helpers, used to estimate a fair chance at a slightly different line.

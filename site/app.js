@@ -85,10 +85,22 @@ function propTags(p, e) {
   if (p.dk.openLine != null && p.dk.openLine !== p.dk.line) {
     const up = p.dk.line > p.dk.openLine;
     t.push(`<span class="tag ${e && (e.side === 'Over') === up ? 'good' : 'warn'}">DK line moved ${p.dk.openLine} → ${p.dk.line} (money on ${up ? 'Over' : 'Under'})</span>`);
-  } else if (p.dk.openFairOver != null && Math.abs(p.dk.openFairOver - p.dk.fairOver) >= 0.03) {
-    const up = p.dk.fairOver > p.dk.openFairOver;
-    t.push(`<span class="tag ${e && (e.side === 'Over') === up ? 'good' : 'warn'}">DK odds moving to ${up ? 'Over' : 'Under'} (${pct(p.dk.openFairOver)} → ${pct(p.dk.fairOver)})</span>`);
+  } else if (p.dk.openFairOver != null && Math.abs(p.dk.openFairOver - (p.dk.dkFair ?? p.dk.fairOver)) >= 0.03) {
+    const now = p.dk.dkFair ?? p.dk.fairOver;
+    const up = now > p.dk.openFairOver;
+    t.push(`<span class="tag ${e && (e.side === 'Over') === up ? 'good' : 'warn'}">DK odds moving to ${up ? 'Over' : 'Under'} (${pct(p.dk.openFairOver)} → ${pct(now)})</span>`);
   }
+  // Other sportsbooks' opinion (priced once a day): agree = more trust, disagree = less.
+  if (p.market?.books?.length && e) {
+    const avg = p.market.books.reduce((s, b) => s + b.fair, 0) / p.market.books.length;
+    const theirs = e.side === 'Over' ? avg : 1 - avg;
+    const list = p.market.books.map((b) => `${b.book} ${pct(e.side === 'Over' ? b.fair : 1 - b.fair)}`).join(', ');
+    const agree = theirs >= S.breakeven / 100;
+    t.push(`<span class="tag ${agree ? 'good' : 'warn'}" title="${esc(list)}">${agree ? 'Other books agree' : 'Other books disagree'}: ${pct(theirs)} at ${p.market.books.length} book${p.market.books.length > 1 ? 's' : ''} (${esc(list)})</span>`);
+  }
+  // Research-backed cautions.
+  if (/rec_yds|rush_yds/.test(p.stat) && p.dk.line < 20) t.push(`<span class="tag ${e?.side === 'Under' ? 'good' : 'warn'}">Low yardage line: unders hit more often here</span>`);
+  if (p.stat === 'saves') t.push('<span class="tag warn">Confirm the starting goalie before betting</span>');
   const g = gameById(p.gameId);
   if (g && (g.home.abbr === p.team || g.away.abbr === p.team)) {
     const isHome = g.home.abbr === p.team;
@@ -512,6 +524,27 @@ function profit(b) {
   if (b.result === 'loss') return -Number(b.stake);
   return 0;
 }
+// ---------- The app's own track record (every pick it showed, graded from box scores) ----------
+function appRecord() {
+  const R = D?.record;
+  if (!R || !R.all?.picks) return `<h2>The app's record</h2><div class="note">Starting today, every pick the app shows is saved and graded after the game. Check back tomorrow for its first results.</div>`;
+  const line = (name, r) => !r || !r.picks ? '' : `<tr><td>${esc(name)}</td><td class="num">${r.wins}-${r.losses}${r.pushes ? '-' + r.pushes : ''}</td><td class="num ${r.winPct == null ? '' : r.winPct >= R.breakeven ? 'green' : 'red'}">${r.winPct == null ? '–' : pct(r.winPct, 1)}</td><td class="num">${r.beatClose == null ? '–' : pct(r.beatClose)}</td><td class="num">${r.pending}</td></tr>`;
+  const a = R.all;
+  return `<h2>The app's record</h2><div class="card">
+    <div class="small">Every pick that beat 54.2% when it showed up, since ${esc(new Date(R.since).toLocaleDateString([], { month: 'short', day: 'numeric' }))}. Picks need to win more than ${pct(R.breakeven, 1)} to make money on 5 or 6-pick Flex.</div>
+    <div class="stats" style="margin-top:8px">
+      <div><div class="small">Won</div><div class="big ${a.winPct == null ? '' : a.winPct >= R.breakeven ? 'green' : 'red'}">${a.winPct == null ? '–' : pct(a.winPct, 1)}</div></div>
+      <div><div class="small">Record</div><div class="big">${a.wins}-${a.losses}</div></div>
+      <div><div class="small">Beat the closing line</div><div class="big">${a.beatClose == null ? '–' : pct(a.beatClose)}</div></div>
+    </div>
+    <table style="margin-top:8px"><tr><th></th><th class="num">W-L</th><th class="num">Won</th><th class="num">Beat close</th><th class="num">Pending</th></tr>
+      ${line('Last 7 days', R.week)}${Object.entries(R.byLeague || {}).map(([k, r]) => line(k, r)).join('')}${line('Overs', R.bySide?.Over)}${line('Unders', R.bySide?.Under)}${line('Other books checked', R.byBooks?.checked)}${line('DraftKings only', R.byBooks?.dkOnly)}
+    </table>
+    <div class="small" style="margin-top:6px">Beating the closing line means the odds moved toward the pick before the game. It's the best early sign the picks are good, because wins and losses take hundreds of picks to mean anything.</div>
+    ${R.recent?.length ? `<details style="margin-top:8px"><summary>Recent graded picks</summary><table>${R.recent.map((k) => `<tr><td>${esc(k.player)} ${k.side === 'Over' ? 'More' : 'Less'} ${k.line} ${esc(k.stat)}</td><td class="num">${k.value ?? '–'}</td><td class="num ${k.outcome === 'win' ? 'green' : k.outcome === 'loss' ? 'red' : ''}">${k.outcome === 'win' ? 'W' : k.outcome === 'loss' ? 'L' : 'P'}</td></tr>`).join('')}</table></details>` : ''}
+  </div>`;
+}
+
 function viewLog() {
   const list = bets.filter(inLeague).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const settled = list.filter((b) => b.result === 'win' || b.result === 'loss');
@@ -530,7 +563,7 @@ function viewLog() {
     <div class="card"><div class="small">Record</div><div class="big">${wins}-${settled.length - wins}</div></div>
     <div class="card"><div class="small">ROI</div><div class="big">${staked ? ((pl / staked) * 100).toFixed(1) + '%' : '–'}</div></div>
     <div class="card"><div class="small">1 unit (1% of $${S.bankroll})</div><div class="big">$${unit.toFixed(2)}</div></div>
-  </div>
+  </div>` + appRecord() + `<h2>Your bets</h2>
   <div class="note" style="margin-top:10px"><b>Bankroll guide:</b> bet 0.5 to 2 units per entry based on the edge shown on each pick. Never more than 5% of your bankroll on one day's slate. If you drop 20%, cut your unit size until you're back.</div>
   <div class="row" style="gap:8px;margin:10px 0"><button class="primary" id="addBet">+ Log a bet</button><button class="ghost" id="exportBets">Back up</button><button class="ghost" id="importBets">Import / Restore</button></div>`;
   if (settled.length >= 2) {
