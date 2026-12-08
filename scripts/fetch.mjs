@@ -197,8 +197,9 @@ const props = dkProps.map((p) => {
     stat: p.stat,
     statLabel: STAT_LABEL[p.stat] || p.stat,
     dk: { line: p.line, over: p.over, under: p.under, fairOver: round(p.fairOver), openLine: p.openLine, openFairOver: round(p.openFairOver), updated: p.updated },
-    // ESPN sometimes keeps a DraftKings price for hours after DraftKings moved it. Flag those so they are not ranked as edges.
-    stale: oddsAgeMin(p.updated) > (g?.state === 'in' ? 30 : 180),
+    // Live prices move every few minutes, so a live price ESPN hasn't touched in 30+ minutes is likely old.
+    // (Pregame prices often sit unchanged for hours and still match DraftKings, so age alone isn't used there.)
+    stale: g?.state === 'in' && oddsAgeMin(p.updated) > 30,
     pp: ppLine != null ? { line: ppLine } : null,
     line,
     fairOver: round(overProbAtLine(p.fairOver, p.line, line, p.stat)),
