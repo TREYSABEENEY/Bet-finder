@@ -174,6 +174,55 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     await pg.locator('#logForm button[value=cancel]').click();
   }
 
+  // ---- new features: colors, refs, splits, teammate boosts, closing-line refs ----
+  {
+    const col = await pg.evaluate(() => { const cs = getComputedStyle(document.body); return { bg: cs.backgroundColor, blue: cs.getPropertyValue('--blue').trim(), accent: cs.getPropertyValue('--accent').trim() }; });
+    note(`Colors: ${JSON.stringify(col)}`);
+    if (!/rgb\(0, 0, 0\)/.test(col.bg)) bad(`background is not black: ${col.bg}`);
+    const isBlue = (hex) => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return false; const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16)); return b > r + 40 && b > g + 20; };
+    if (isBlue(col.blue) || isBlue(col.accent)) bad('a blue accent is still in the color scheme');
+    const refG = await pg.evaluate(() => (D.games.find((g) => g.refInfo && g.state === 'pre') || {}).id);
+    if (refG) {
+      await pg.evaluate((id) => { location.hash = '#game/' + id; }, refG); await pg.waitForTimeout(600);
+      const txt = await pg.locator('#view').innerText();
+      if (!/Referees?/.test(txt)) bad('referee card missing on a game with assigned refs'); else note('referee card shown');
+      await empty('game page with referees');
+      await pg.evaluate(() => { location.hash = ''; }); await pg.waitForTimeout(300);
+    } else note('(no referee assignments right now)');
+    const wxG = await pg.evaluate(() => (D.games.find((g) => g.wx && g.state === 'pre') || {}).id);
+    if (wxG) { await pg.evaluate((id) => { location.hash = '#game/' + id; }, wxG); await pg.waitForTimeout(600); if (!/Weather at kickoff/.test(await pg.locator('#view').innerText())) bad('weather card missing'); else note('weather card shown'); await pg.evaluate(() => { location.hash = ''; }); await pg.waitForTimeout(300); }
+    else note('(no outdoor NFL games in the forecast window)');
+    await tap('#tabs [data-tab="players"]', 'players');
+    if (!/Teammate out boosts/.test(await pg.locator('#view').innerText())) bad('Teammate out boosts section missing'); else note('Teammate out boosts section shown');
+    // A prop with a with/without split: open its details and look for the tag.
+    const wp = await pg.evaluate(() => { const p = D.props.find((q) => q.without?.length && !q.live); return p ? p.player : null; });
+    if (wp) {
+      await pg.fill('#playerSearch', wp).catch(() => {}); await pg.waitForTimeout(500);
+      const row = pg.locator('.prow').first();
+      if (await row.count()) { await row.click(); await pg.waitForTimeout(400); }
+      const txt = await pg.locator('#view').innerText();
+      if (/Without .*out today/.test(txt)) note(`with/without split shown for ${wp}`); else note(`(with/without tag not visible for ${wp} in search view)`);
+      if (/vs [A-Z]{2,4}: over/.test(txt)) note('vs-opponent split shown');
+      await pg.fill('#playerSearch', '').catch(() => {});
+    }
+    // + My Bets keeps a reference so the closing line can be checked later.
+    await tap('#tabs [data-tab="best"]', 'best');
+    const row = pg.locator('.prow').first();
+    if (await row.count()) {
+      await row.click(); await pg.waitForTimeout(400);
+      const mb = pg.locator('button[data-log]').first();
+      if (await mb.count()) {
+        await mb.click(); await pg.waitForTimeout(300);
+        await pg.locator('#logForm [name=stake]').fill('5');
+        await pg.locator('#logForm button[value=save]').click(); await pg.waitForTimeout(300);
+        const ref = await pg.evaluate(() => { const b = JSON.parse(localStorage.getItem('bf.bets') || '[]').slice(-1)[0]; return b ? b.ref : null; });
+        note(`saved bet ref: ${ref ? ref.slice(0, 120) : 'none'}`);
+        if (!ref) bad('a bet tracked from the app has no closing-line reference');
+        await pg.evaluate(() => { const a = JSON.parse(localStorage.getItem('bf.bets') || '[]'); a.pop(); localStorage.setItem('bf.bets', JSON.stringify(a)); });
+      }
+    }
+  }
+
   // ---- favorites ----
   await tap('#tabs [data-tab="best"]', 'best');
   if (await tap('.prow .star', 'favorite')) {
