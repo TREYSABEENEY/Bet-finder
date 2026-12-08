@@ -27,6 +27,9 @@ async function load() {
     const r = await fetch('data/latest.json?t=' + Date.now());
     D = await r.json();
     for (const p of D.props || []) p.player = nameCase(p.player);
+    const ids = new Set((D.props || []).map(pid));
+    const kept = slip.filter((x) => ids.has(slipId(x)));
+    if (kept.length !== slip.length) { slip = kept; saveSlip(); }
   } catch {
     D = null;
   }
@@ -780,7 +783,14 @@ function slipBar() {
   bar.innerHTML = `<span class="slipcount">${n}</span><span>Bet slip</span><span class="slipev ${ev == null ? '' : ev > 0 ? 'green' : 'red'}">${ev == null ? 'Add 2+ picks' : `Best entry ${ev > 0 ? '+' : ''}${(ev * 100).toFixed(1)}%`}</span><span class="small">View ›</span>`;
 }
 function openSlip() { $('#slipBody').innerHTML = viewSlip(D?.props || []); $('#slipSheet').showModal(); }
+// Re-drawing the page must not close player sections you opened.
 function render() {
+  const key = (d) => d.querySelector('summary')?.textContent.replace(/\d+ props.*$/, '').trim();
+  const open = new Set($$('#view details[open]').map(key));
+  renderView();
+  if (open.size) $$('#view details').forEach((d) => { if (open.has(key(d))) d.open = true; });
+}
+function renderView() {
   slipBar();
   const r = route();
   $$('#tabs button').forEach((b) => b.classList.toggle('on', r.game ? b.dataset.tab === 'games' : b.dataset.tab === S.tab));
