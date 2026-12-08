@@ -31,6 +31,7 @@ async function load() {
     D = null;
   }
   render();
+  liveTick();
 }
 
 const inLeague = (x) => S.league === 'ALL' || x.league === S.league;
@@ -342,6 +343,159 @@ function lineText(g) {
 const when = (g) => new Date(g.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const dayLabel = (d) => { const x = new Date(d); const t = new Date(); const diff = Math.round((new Date(x.toDateString()) - new Date(t.toDateString())) / 864e5); return diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : x.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' }); };
 
+
+// =================== Odds tools: +EV, arbitrage, odds screen, pick'em ===================
+const BOOKS = { draftkings: 'DraftKings', fanduel: 'FanDuel', betmgm: 'BetMGM', williamhill_us: 'Caesars', espnbet: 'theScore', betrivers: 'BetRivers', fanatics: 'Fanatics', hardrockbet: 'Hard Rock', bet365: 'bet365', pinnacle: 'Pinnacle' };
+const BOOK_COLOR = { draftkings: '#53d337', fanduel: '#1493ff', betmgm: '#c9a85c', williamhill_us: '#0f8a5f', espnbet: '#ff6b00', betrivers: '#1f4aa8', fanatics: '#e31837', hardrockbet: '#6c3cff', bet365: '#127a4a', pinnacle: '#f05a28' };
+const myBooks = () => (S.books && S.books.length ? S.books : Object.keys(BOOKS).filter((b) => b !== 'pinnacle'));
+const bookChip = (b) => `<span class="bk"><i style="background:${BOOK_COLOR[b] || '#888'}"></i>${esc(BOOKS[b] || b)}</span>`;
+const decOdds = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
+let oddsSec = '+EV', oddsKind = 'All', minEv = 1;
+const freshness = (iso) => iso ? `Prices from ${new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} (${ago(iso)})` : 'No prices pulled yet today';
+const betName = (x) => x.kind === 'prop' ? `${x.player} ${x.side} ${x.point} ${x.market}` : x.market === 'Total' ? `${x.game} ${x.side} ${x.point}` : x.market === 'Spread' ? `${teamShort(x.side)} ${x.side === x.sides[0] ? (x.point > 0 ? '+' : '') + x.point : (-x.point > 0 ? '+' : '') + (-x.point)}` : `${teamShort(x.side)} moneyline`;
+const teamShort = (name) => { const g = (D.games || []).find((g0) => g0.home.name === name || g0.away.name === name); return g ? (g.home.name === name ? g.home.abbr : g.away.abbr) : name; };
+
+function evCard(x) {
+  const unit$ = (S.bankroll || 0);
+  const stake = Math.max(0, Math.round(x.kelly * unit$ * 100) / 100);
+  const desc = betName(x);
+  const log = { book: BOOKS[x.book] || 'Other', league: x.league, kind: x.kind === 'prop' ? x.market : x.market, desc: `${desc} ${odds(x.price)}`, stake: stake || '', toWin: stake ? (stake * decOdds(x.price)).toFixed(2) : '', edge: (x.ev * 100).toFixed(1) };
+  return `<div class="evc">
+    <div class="evtop"><span class="lgb">${esc(x.league)}</span><span class="small">${esc(x.game)} · ${when({ start: x.start })}</span><span class="evpct ${x.ev >= 0.03 ? 'hi' : ''}">+${(x.ev * 100).toFixed(1)}% EV</span></div>
+    <div class="evmain">
+      <div style="min-width:0"><div class="name">${esc(desc)}</div><div class="small">${bookChip(x.book)} · fair ${odds(x.fairOdds)} (${pct(x.fairP, 1)}) from ${esc(x.fairSrc)}</div></div>
+      <div class="ob static big1"><small>${esc(BOOKS[x.book] || x.book)}</small><b>${odds(x.price)}</b></div>
+    </div>
+    <div class="evbot"><span class="small">${stake ? `Quarter-Kelly: $${stake.toFixed(2)} (${pct(x.kelly, 1)} of bankroll)` : ''}</span><button class="mini" data-log='${esc(JSON.stringify(log))}'>+ Track</button></div>
+  </div>`;
+}
+function arbCard(a) {
+  const total = 100;
+  const leg = (l, side) => `<div class="arbleg">${bookChip(l.book)}<span class="name">${esc(side)}</span><span class="ob static"><b>${odds(l.price)}</b></span><span class="small">bet $${(l.stake * total).toFixed(2)}</span></div>`;
+  const nameA = a.kind === 'prop' ? `${a.player} Over ${a.point}` : betName({ ...a, side: a.sides[0] });
+  const nameB = a.kind === 'prop' ? `${a.player} Under ${a.point}` : betName({ ...a, side: a.sides[1] });
+  return `<div class="evc">
+    <div class="evtop"><span class="lgb">${esc(a.league)}</span><span class="small">${esc(a.game)} · ${esc(a.market)}</span><span class="evpct hi">+${(a.profit * 100).toFixed(2)}%</span></div>
+    ${leg(a.a, nameA)}${leg(a.b, nameB)}
+    <div class="small" style="margin-top:6px">Bet both sides as shown ($${total} total) and you get back about $${(total * (1 + a.profit)).toFixed(2)} whichever side wins. Arbs close fast: confirm both prices first.</div>
+  </div>`;
+}
+function screenFor(gameId, label, league) {
+  const ms = (D.odds?.screen || []).filter((m) => (gameId ? m.gameId === gameId : m.game === label));
+  if (!ms.length) return '';
+  const mainOf = (mk) => ms.filter((m) => m.market === mk).sort((x, y) => y.books - x.books)[0];
+  const ml = mainOf('Moneyline'), sp = mainOf('Spread'), tot = mainOf('Total');
+  const books = myBooks().filter((b) => [ml, sp, tot].some((m) => m?.prices?.some((p) => p.book === b)));
+  const price = (m, b, side) => { const p = m?.prices?.find((x) => x.book === b); return p ? p[side] : null; };
+  const bestOf = (m, side) => { const v = books.map((b) => price(m, b, side)).filter((x) => x != null); return v.length ? Math.max(...v.map(decOdds)) : null; };
+  const cell = (m, b, side) => { const v = price(m, b, side); return `<td class="num ${v != null && decOdds(v) === bestOf(m, side) ? 'bestp' : ''}">${v == null ? '–' : odds(v)}</td>`; };
+  const g = gameById(gameId);
+  const A = g ? g.away.abbr : 'Away', H = g ? g.home.abbr : 'Home';
+  return `<div class="card screen"><div class="small" style="margin-bottom:6px">${esc(label)} · best price in green</div><div class="scroller"><table>
+    <tr><th>Book</th><th class="num">${A} ML</th><th class="num">${H} ML</th>${sp ? `<th class="num">${A} ${sp.point > 0 ? '+' : ''}${sp.point}</th><th class="num">${H} ${-sp.point > 0 ? '+' : ''}${-sp.point}</th>` : ''}${tot ? `<th class="num">O ${tot.point}</th><th class="num">U ${tot.point}</th>` : ''}</tr>
+    ${books.map((b) => `<tr><td>${bookChip(b)}</td>${cell(ml, b, 'a')}${cell(ml, b, 'b')}${sp ? cell(sp, b, 'a') + cell(sp, b, 'b') : ''}${tot ? cell(tot, b, 'a') + cell(tot, b, 'b') : ''}</tr>`).join('')}
+    ${ml?.fairA != null ? `<tr class="fairrow"><td>Fair (${esc(ml.fairSrc || '')})</td><td class="num">${odds(toAmer(ml.fairA))}</td><td class="num">${odds(toAmer(1 - ml.fairA))}</td>${sp ? `<td class="num">${sp.fairA != null ? odds(toAmer(sp.fairA)) : '–'}</td><td class="num">${sp.fairA != null ? odds(toAmer(1 - sp.fairA)) : '–'}</td>` : ''}${tot ? `<td class="num">${tot.fairA != null ? odds(toAmer(tot.fairA)) : '–'}</td><td class="num">${tot.fairA != null ? odds(toAmer(1 - tot.fairA)) : '–'}</td>` : ''}</tr>` : ''}
+  </table></div></div>`;
+}
+const toAmer = (p) => (p == null || p <= 0 || p >= 1 ? null : p >= 0.5 ? -Math.round((p / (1 - p)) * 100) : Math.round(((1 - p) / p) * 100));
+
+function viewOdds() {
+  const O = D.odds || {};
+  const mine = new Set(myBooks());
+  const kindOk = (x) => oddsKind === 'All' || (oddsKind === 'Game lines' ? x.kind === 'game' : x.kind === 'prop');
+  const notStarted = (x) => new Date(x.start) > Date.now();
+  let h = seg('osec', [['+EV', '+EV bets'], ['Arbs', 'Arbitrage'], ['Screen', 'Odds screen'], ['Pickem', "Pick'em"]], oddsSec);
+  const at = Object.entries(O.at || {}).filter(([lg]) => S.league === 'ALL' || lg === S.league).map(([, v]) => v).sort().pop();
+  const pAt = Object.entries(O.propsAt || {}).filter(([lg]) => S.league === 'ALL' || lg === S.league).map(([, v]) => v).filter(Boolean).sort().pop();
+  const plan = O.plan?.perDay >= 2 ? `about every ${Math.round(O.plan.interval / 60000)} minutes` : 'once a day (free plan)';
+  if (oddsSec === '+EV' || oddsSec === 'Arbs') {
+    h += `<div class="filters">${seg('okind', ['All', 'Game lines', 'Props'].map((k) => [k, k]), oddsKind)}${oddsSec === '+EV' ? seg('minev', [0, 1, 2, 3, 5].map((v) => [String(v), `${v}%+`]), String(minEv)) : ''}</div>`;
+    h += `<div class="small" style="margin:2px 2px 10px">Game lines: ${freshness(at)}. Props: ${freshness(pAt)}. Prices refresh ${plan}, so always confirm the price in the sportsbook first. Showing your books only (change in ⚙︎).</div>`;
+  }
+  if (oddsSec === '+EV') {
+    const list = (O.evs || []).filter(inLeague).filter(kindOk).filter(notStarted).filter((x) => mine.has(x.book) && x.ev * 100 >= minEv);
+    h += list.slice(0, 80).map(evCard).join('') || `<div class="empty">No +EV bets at ${minEv}%+ on your books right now.</div>`;
+    h += `<div class="note">How this works: the fair price comes from Pinnacle (the sharpest book) with its cut removed, or from the average of all books when Pinnacle has no price. A bet is +EV when a sportsbook pays more than that fair price. Stake is quarter-Kelly, the size pros use.</div>`;
+  } else if (oddsSec === 'Arbs') {
+    const list = (O.arbs || []).filter(inLeague).filter(kindOk).filter(notStarted).filter((a) => mine.has(a.a.book) && mine.has(a.b.book));
+    h += list.map(arbCard).join('') || '<div class="empty">No arbitrage between your books right now. They are rare and close within minutes.</div>';
+  } else if (oddsSec === 'Screen') {
+    h += `<div class="small" style="margin:2px 2px 10px">${freshness(at)}. DraftKings lines on game pages update live.</div>`;
+    const seen = new Set();
+    const gms = (D.odds?.screen || []).filter(inLeague).filter(notStarted).filter((m) => !seen.has(m.game) && seen.add(m.game)).sort((a, b) => new Date(a.start) - new Date(b.start));
+    h += gms.map((m) => screenFor(m.gameId, m.game, m.league)).join('') || '<div class="empty">No odds screen yet today. It fills in after the daily price pull (about 10 AM Pacific).</div>';
+  } else {
+    const pp = starters((D.props || []).filter(inLeague).filter((p) => p.pp && !p.live));
+    h += `<div class="small" style="margin:2px 2px 10px">PrizePicks lines priced against the sportsbooks (DraftKings plus FanDuel, BetMGM, Caesars, Pinnacle and more when available). A pick needs more than ${S.breakeven}% to beat the payout. Tap More or Less to add to your slip.</div>`;
+    h += rows(byEdge(pp).slice(0, 60), { showGame: true }) || '<div class="empty">No PrizePicks lines pulled yet today.</div>';
+  }
+  return h;
+}
+
+// =================== Live odds straight from ESPN (DraftKings), on the phone ===================
+const ESPN_PATH = { NBA: 'basketball/nba', NFL: 'football/nfl', NHL: 'hockey/nhl' };
+const CORE_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl' };
+let liveTimer = null, liveBusy = false;
+const impl = (a) => (a == null ? null : a < 0 ? -a / (-a + 100) : 100 / (a + 100));
+function devigP(o, u) { // same power method as the data job
+  const a = impl(o), b = impl(u); if (a == null || b == null) return null;
+  if (a + b <= 1) return a / (a + b);
+  let lo = 1, hi = 3; for (let i = 0; i < 40; i++) { const k = (lo + hi) / 2; if (a ** k + b ** k > 1) lo = k; else hi = k; }
+  const k = (lo + hi) / 2; return a ** k / (a ** k + b ** k);
+}
+const amer = (v) => { if (v == null) return null; if (typeof v === 'number') return v; const t = String(v).trim().toUpperCase(); if (t === 'EVEN' || t === 'EV') return 100; const n = Number(t.replace('+', '')); return Number.isFinite(n) ? n : null; };
+async function refreshLiveGame(g) {
+  const bust = Math.floor(Date.now() / 10000);
+  // Score, clock and DraftKings game line
+  try {
+    const j = await (await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN_PATH[g.league]}/summary?event=${g.id}&_=${bust}`)).json();
+    const c = j.header?.competitions?.[0];
+    for (const t of c?.competitors || []) { const side = t.homeAway === 'home' ? g.home : g.away; side.score = t.score; }
+    if (c?.status?.type) { g.statusText = c.status.type.shortDetail; g.state = c.status.type.state; }
+    const pc = (j.pickcenter || []).find((x) => /draft/i.test(x.provider?.name || '')) || (j.pickcenter || [])[0];
+    if (pc) g.lines = { ...(g.lines || {}), details: pc.details, total: pc.overUnder, spread: pc.spread, homeML: pc.homeTeamOdds?.moneyLine ?? g.lines?.homeML, awayML: pc.awayTeamOdds?.moneyLine ?? g.lines?.awayML };
+  } catch { /* keep the last values */ }
+  // Player props
+  try {
+    const items = [];
+    for (let page = 1; page <= 3; page++) {
+      const j = await (await fetch(`https://sports.core.api.espn.com/v2/sports/${CORE_PATH[g.league]}/events/${g.id}/competitions/${g.id}/odds/100/propBets?limit=1000&page=${page}&_=${bust}`)).json();
+      items.push(...(j.items || [])); if (page >= (j.pageCount || 1)) break;
+    }
+    const types = D.dkTypes || {};
+    const byKey = new Map((D.props || []).filter((p) => p.gameId === g.id).map((p) => [`${p.athleteId}|${p.stat}`, p]));
+    for (let i = 0; i + 1 < items.length; i++) {
+      const o = items[i], u = items[i + 1];
+      const aid = o.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1];
+      if (!aid || aid !== u.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1] || o.type?.name !== u.type?.name) continue;
+      const line = o.current?.target?.value ?? Number(o.odds?.total?.value);
+      if (line !== (u.current?.target?.value ?? Number(u.odds?.total?.value))) continue;
+      i++;
+      const stat = types[o.type?.name]; if (!stat) continue;
+      const p = byKey.get(`${aid}|${stat}`); if (!p) continue;
+      const over = amer(o.odds?.american?.value), under = amer(u.odds?.american?.value);
+      const f = devigP(over, under); if (f == null) continue;
+      p.dk = { ...p.dk, line, over, under, fairOver: f, dkFair: f, updated: new Date().toISOString() };
+      p.market = null; // the morning multi-book prices don't apply mid-game
+      if (!p.pp) p.line = line;
+      p.fairOver = overAt(f, line, lineOf(p), p.stat);
+      p.stale = false;
+    }
+  } catch { /* keep the last values */ }
+  g.liveAt = Date.now();
+}
+async function liveTick() {
+  if (liveBusy || document.hidden || !D) return;
+  const r = route();
+  const targets = r.game ? [gameById(r.game)].filter((g) => g && g.state === 'in')
+    : (S.tab === 'games' ? (D.games || []).filter(inLeague).filter((g) => g.state === 'in') : []);
+  if (!targets.length) return;
+  liveBusy = true;
+  try { await Promise.all(targets.slice(0, 6).map(refreshLiveGame)); } finally { liveBusy = false; }
+  if (!document.querySelector('dialog[open]') && !document.activeElement?.matches('input')) render();
+}
+liveTimer = setInterval(liveTick, 15000);
+
 // ---------- Games (home): live games first, then by start time ----------
 function gameCard(g) {
   const props = (D.props || []).filter((p) => p.gameId === g.id);
@@ -382,7 +536,8 @@ function viewGames() {
   }
   if (live.length) {
     const ago = Math.round((Date.now() - new Date(D.updated)) / 60000);
-    h += `<h2><span class="dot"></span>Live now</h2><div class="small" style="margin:-4px 2px 8px">Live data is from ${ago} min ago. Check the line in the app before betting.</div>` + live.map(gameCard).join('');
+    const fresh = live.every((g) => g.liveAt && Date.now() - g.liveAt < 60000);
+    h += `<h2><span class="dot"></span>Live now</h2><div class="small" style="margin:-4px 2px 8px">${fresh ? 'Scores and DraftKings lines update every 15 seconds. Open a game for live props.' : `Loading live odds… (last full update ${ago} min ago)`}</div>` + live.map(gameCard).join('');
   }
   if (!upcoming.length && !live.length) return '<div class="empty">No upcoming games found.</div>';
   let lastDay = null;
@@ -408,7 +563,9 @@ function viewGame(id) {
       <div class="tcol">${g.home.logo ? `<img src="${esc(g.home.logo)}" alt="">` : ''}<b>${esc(g.home.abbr)}</b><span class="small">${esc(g.home.record || '')}</span>${g.state !== 'pre' ? `<span class="big">${g.home.score ?? ''}</span>` : ''}</div>
     </div>
     <div style="margin-top:8px">${lineText(g)}</div>
-  </div>`;
+    ${g.state === 'in' ? `<div class="small" style="margin-top:6px"><span class="dot"></span>${g.liveAt ? `Live DraftKings odds, updated ${Math.max(0, Math.round((Date.now() - g.liveAt) / 1000))}s ago. Refreshes every 15 seconds while this page is open.` : 'Loading live odds…'}</div>` : ''}
+  </div>
+  ${g.state === 'pre' ? screenFor(g.id, `${g.away.abbr} @ ${g.home.abbr}`, g.league) : ''}`;
   h += seg('gsec', [['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['players', 'Players & Props'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], gameSection);
 
   if (gameSection === 'best') {
@@ -636,14 +793,14 @@ function render() {
   const ago = Math.round((Date.now() - new Date(D.updated)) / 60000);
   $('#updated').textContent = `Updated ${ago < 1 ? 'just now' : ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' hr ago'} · ${new Date(D.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   if (r.game) { $('#view').innerHTML = viewGame(r.game); return; }
-  const v = { games: viewGames, best: viewBest, players: viewPlayers }[S.tab] || viewGames;
+  const v = { games: viewGames, best: viewBest, odds: viewOdds, players: viewPlayers }[S.tab] || viewGames;
   $('#view').innerHTML = v();
   if (S.tab === 'players') {
     const inp = $('#playerSearch');
     inp.addEventListener('input', () => { playerQuery = inp.value; const pos = inp.selectionStart; render(); const n = $('#playerSearch'); n.focus(); n.setSelectionRange(pos, pos); });
   }
 }
-window.addEventListener('hashchange', () => { if (route().game) gameSection = 'best'; render(); scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { if (route().game) gameSection = 'best'; render(); scrollTo(0, 0); liveTick(); });
 
 // ---------- Events ----------
 $('#slipbar').addEventListener('click', openSlip);
@@ -663,6 +820,9 @@ $('#view').addEventListener('click', (e) => {
   const qb = e.target.closest('[data-q]'); if (qb) { playerQuery = qb.dataset.q; render(); return; }
   const gs = e.target.closest('[data-gsec]'); if (gs) { gameSection = gs.dataset.gsec; render(); return; }
   const bc = e.target.closest('[data-bcat]'); if (bc) { bestCat = bc.dataset.bcat; render(); return; }
+  const os = e.target.closest('[data-osec]'); if (os) { oddsSec = os.dataset.osec; render(); return; }
+  const ok = e.target.closest('[data-okind]'); if (ok) { oddsKind = ok.dataset.okind; render(); return; }
+  const me = e.target.closest('[data-minev]'); if (me) { minEv = Number(me.dataset.minev); render(); return; }
   if (e.target.closest('.pexpand button, .pexpand a')) { /* buttons inside an open card handled below */ }
   else { const op = e.target.closest('[data-open]'); if (op) { const id = op.dataset.open; openProps.has(id) ? openProps.delete(id) : openProps.add(id); render(); return; } }
   const sb = e.target.closest('[data-slip]');
@@ -745,12 +905,13 @@ $('#logDialog').addEventListener('close', () => {
 
 $('#searchBtn').addEventListener('click', () => { S.tab = 'players'; saveSettings(); if (location.hash) location.hash = ''; render(); setTimeout(() => $('#playerSearch')?.focus(), 50); });
 $('#settingsBtn').addEventListener('click', () => {
+  $('#setBooks').innerHTML = Object.entries(BOOKS).map(([k, n]) => `<label class="row"><input type="checkbox" value="${k}" ${myBooks().includes(k) ? 'checked' : ''}> ${n}</label>`).join('');
   $('#setBreakeven').value = S.breakeven; $('#setBankroll').value = S.bankroll; $('#setBench').checked = !!S.bench; $('#setTheme').value = S.theme || 'dark';
   $('#sourceList').innerHTML = D ? D.sources.map((s) => `<div>${s.ok ? '✅' : '❌'} ${esc(s.name)}${s.ok ? '' : ` <span class="red">(${esc(s.status)})</span>`}</div>`).join('') + (D.oddsApiCreditsLeft != null ? `<div>The Odds API credits left (estimate): ${D.oddsApiCreditsLeft}</div>` : '') : 'No data loaded.';
   $('#settings').showModal();
 });
 $('#settings').addEventListener('close', () => {
-  S.breakeven = Number($('#setBreakeven').value) || 54.2; S.bankroll = Number($('#setBankroll').value) || 0; S.bench = $('#setBench').checked; S.theme = $('#setTheme').value; saveSettings(); render();
+  S.breakeven = Number($('#setBreakeven').value) || 54.2; S.bankroll = Number($('#setBankroll').value) || 0; S.bench = $('#setBench').checked; S.theme = $('#setTheme').value; S.books = $$('#setBooks input:checked').map((i) => i.value); saveSettings(); render();
 });
 
 // Refresh when you come back to the app.

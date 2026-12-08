@@ -3,8 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig } from './lib.mjs';
+import { gameMarkets, propMarkets, scan } from './ev.mjs';
 import {
-  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS,
+  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
 } from './sources.mjs';
 
@@ -38,6 +39,20 @@ const MAX_LOGS_PER_RUN = Number(process.env.MAX_LOGS_PER_RUN || 150);
 // The Odds API free plan = 500 credits a month. Daily budget for PrizePicks lines:
 const PP_DAILY_CREDITS = Number(process.env.PP_DAILY_CREDITS || 14);
 const leagues = (process.env.LEAGUES || 'NBA,NFL,NHL').split(',');
+const boardStore = readJSON(path.join(DATA, 'cache', 'board.json'), {}); // { NBA: { at, day, events } }
+// How often we can afford the odds screen: 3 credits per sport per pull, keep 40 in reserve,
+// and leave ~10 a day for the PrizePicks pull. With the free plan this works out to once a day;
+// on a paid plan it speeds up on its own (down to every 15 minutes).
+function boardPlan() {
+  const left = state.creditsLeft ?? 0;
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const days = Math.max(1, (end - now) / (24 * HOUR));
+  const perPull = 3 * 2; // about two sports a day have games
+  const perDay = Math.floor((left - 40 - 10 * days) / days / perPull);
+  const interval = perDay >= 2 ? Math.max(15 * 60e3, (14 * HOUR) / perDay) : 24 * HOUR;
+  return { perDay, interval };
+}
+const inGameHours = () => { const h = now.getUTCHours(); return h >= 15 || h < 5; };
 
 const games = [], injuries = [], dkProps = [], ppLines = [], bookLines = [], unknown = {};
 const b2b = new Set();
@@ -97,6 +112,18 @@ for (const lg of leagues) {
         const m = lines.find((l) => normName(l.home) === normName(g.home.name) && normName(l.away) === normName(g.away.name));
         if (m) g.lines = { provider: 'DraftKings (The Odds API)', total: m.total, spread: m.spread, homeML: m.homeML, awayML: m.awayML };
       }
+    }
+  }
+  // Odds screen (game lines at ~10 books), paced so credits last to the end of the month.
+  const active = lgGames.some((g) => g.state !== 'post' && new Date(g.start) - now < 30 * HOUR);
+  const plan = boardPlan();
+  const lastBoard = boardStore[lg]?.at ? new Date(boardStore[lg].at).getTime() : 0;
+  const due = plan.perDay >= 2 ? now - lastBoard >= plan.interval && inGameHours() : boardStore[lg]?.day !== dayKey && now.getUTCHours() >= 18;
+  if (ODDS_KEY && active && plan.perDay >= 1 && due) {
+    const b = await oddsApiBoard(lg, ODDS_KEY);
+    if (b) {
+      boardStore[lg] = { at: t, day: dayKey, events: b.events };
+      if (b.remaining != null) state.creditsLeft = b.remaining;
     }
   }
   games.push(...lgGames);
@@ -290,6 +317,49 @@ for (const g of games) {
     .map((r) => ({ ...r, open: firstToday(`S|${r.game}|${r.market}|${r.side}`)?.[1] ?? null }));
 }
 
+// ---------------- Odds screen, +EV and arbitrage ----------------
+const gameByHome = (lg, home) => games.find((g) => g.league === lg && normName(g.home.name) === normName(home));
+const allMarkets = [];
+const boardAt = {};
+for (const lg of leagues) {
+  const st = boardStore[lg];
+  if (!st?.events) continue;
+  boardAt[lg] = st.at;
+  for (const ev of st.events) {
+    if (new Date(ev.commence_time) <= now) continue; // started: these pregame prices are gone
+    const g = gameByHome(lg, ev.home_team);
+    const label = g ? `${g.away.abbr} @ ${g.home.abbr}` : `${ev.away_team} @ ${ev.home_team}`;
+    for (const m of gameMarkets(ev)) {
+      allMarkets.push({ ...m, id: `${lg}|${ev.id}|${m.market}|${m.point}`, league: lg, game: label, gameId: g?.id || null, start: ev.commence_time, kind: 'game' });
+    }
+  }
+}
+// Props: the once-a-day multi-book prices from the PrizePicks pull.
+{
+  const groups = new Map();
+  for (const b of bookLines) {
+    const k = `${b.league}|${b.key}|${b.stat}`;
+    if (!groups.has(k)) {
+      const p = props.find((x) => x.league === b.league && x.key === b.key && x.stat === b.stat);
+      const g = p ? gameById.get(p.gameId) : null;
+      if (!g || g.state !== 'pre') continue;
+      groups.set(k, { meta: { id: `${k}`, league: b.league, game: `${g.away.abbr} @ ${g.home.abbr}`, gameId: g.id, start: g.start, player: p.player, athleteId: p.athleteId, stat: b.stat, statLabel: STAT_LABEL[b.stat] || b.stat }, rows: [] });
+    }
+    groups.get(k).rows.push({ book: b.book, line: b.line, over: b.over, under: b.under, at: b.at });
+  }
+  for (const m of propMarkets([...groups.values()])) allMarkets.push({ ...m, id: `${m.id}|${m.point}` });
+}
+const scanned = scan(allMarkets);
+const odds = {
+  at: boardAt,
+  propsAt: Object.fromEntries(leagues.map((lg) => [lg, ppStore[lg]?.day === dayKey ? ppStore[lg].at : null])),
+  plan: boardPlan(),
+  evs: scanned.evs.slice(0, 200),
+  arbs: scanned.arbs.slice(0, 60),
+  screen: scanned.best.filter((m) => m.kind === 'game'),
+  propScreen: scanned.best.filter((m) => m.kind === 'prop'),
+};
+
 // ---------------- Track the app's own picks ----------------
 // A pick = a starter's prop whose fair chance beats the default 54.2% break-even, before the game starts.
 // While the game hasn't started we keep updating the "closing" chance for that same side and line,
@@ -372,11 +442,14 @@ const latest = {
   props,
   splits: splits.rows,
   record,
+  odds,
+  dkTypes: dkTypeMap,
   unknownStats: unknown,
 };
 writeJSON(path.join(OUT, 'latest.json'), latest);
 writeJSON(path.join(DATA, 'history.json'), history);
 writeJSON(path.join(DATA, 'picks.json'), picks);
+writeJSON(path.join(DATA, 'cache', 'board.json'), boardStore);
 writeJSON(path.join(DATA, 'state.json'), state);
 writeJSON(path.join(DATA, 'cache', 'prizepicks.json'), ppStore);
 writeJSON(path.join(DATA, 'cache', 'athletes.json'), names);
@@ -388,6 +461,9 @@ for (const lg of leagues) {
 }
 console.log('App pick record:', JSON.stringify(record.all), '| with other books:', props.filter((p) => p.market).length, 'props');
 console.log('Other-book sample:', props.filter((p) => p.market).slice(0, 3).map((p) => `${p.player} ${p.stat} ${p.dk.line} DK ${p.dk.dkFair} -> ${p.dk.fairOver} [${p.market.books.map((b) => b.book + ' ' + b.line + ' ' + b.fair).join(', ')}]`).join(' | '));
+console.log(`Odds screen: ${odds.screen.length} game markets, ${odds.propScreen.length} prop markets | +EV ${scanned.evs.length} | arbs ${scanned.arbs.length} | board pulls/day ${odds.plan.perDay} | board at ${JSON.stringify(boardAt)}`);
+console.log('Top +EV:', odds.evs.slice(0, 5).map((e) => `${e.game} ${e.player || ''} ${e.market} ${e.point ?? ''} ${e.side} ${e.book} ${e.price} fair ${e.fairOdds} EV ${(e.ev * 100).toFixed(1)}% (${e.fairSrc})`).join(' | '));
+console.log('Arbs:', odds.arbs.slice(0, 3).map((a) => `${a.game} ${a.market} ${a.point ?? ''} ${a.a.book} ${a.a.price} / ${a.b.book} ${a.b.price} = ${(a.profit * 100).toFixed(2)}%`).join(' | '));
 console.log('Unknown stat names:', JSON.stringify(unknown));
 console.log('Sample players:', props.slice(0, 5).map((p) => `${p.player} (${p.team}, ${p.role})`).join(', '));
 for (const s of families) console.log(`${s.ok ? 'OK  ' : 'FAIL'} ${s.name} (${s.count} calls, ${s.fails} failed) ${s.fails ? s.status : ''}`);

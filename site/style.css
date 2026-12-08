@@ -215,3 +215,24 @@ body.light #slipbar .slipcount { background: #fff; color: var(--accent); }
 body.light #slipbar .small, body.light #slipbar .slipev { color: #fff; }
 @media (max-width: 380px) { .evgrid { grid-template-columns: 1fr 54px 54px 56px; } .obtns { grid-template-columns: 54px 54px; } }
 .prow .pname { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
+
+/* Odds tools */
+.evc { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; }
+.evtop { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.evpct { margin-left: auto; font-weight: 800; font-size: 13px; color: var(--green); background: rgba(34,216,143,.12); padding: 3px 8px; border-radius: 7px; white-space: nowrap; }
+.evpct.hi { background: var(--green); color: #04140c; }
+.evmain { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.evmain .big1 { min-width: 78px; }
+.evbot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; gap: 8px; }
+.bk { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.bk i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.arbleg { display: grid; grid-template-columns: 96px 1fr 64px 76px; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; }
+.arbleg .name { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.screen .scroller { overflow-x: auto; }
+.screen table { min-width: 460px; font-variant-numeric: tabular-nums; }
+.screen td.bestp { color: var(--green); font-weight: 800; }
+.screen tr.fairrow td { color: var(--dim); font-style: italic; }
+.filters .seg { position: static; margin: 0 0 6px; padding: 0; }
+.bookgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.bookgrid label { margin: 6px 0; }
+.tabs button { font-size: 11px; }

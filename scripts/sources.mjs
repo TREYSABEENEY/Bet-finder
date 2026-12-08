@@ -105,6 +105,8 @@ export async function espnInjuries(league) {
 // ---------------- DraftKings player props, via ESPN (ESPN shows DraftKings odds, provider 100) ----------------
 // Each prop comes as two items in a row: Over first, then Under (checked against The Odds API on 2026-12-07).
 const SPORT_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl' };
+// DraftKings prop names -> our stat codes, shared with the app so it can read live props on the phone.
+export const dkTypeMap = {};
 export async function espnDraftKingsProps(league, gameIds) {
   const unknownStats = new Set();
   const props = [];
@@ -129,6 +131,7 @@ export async function espnDraftKingsProps(league, gameIds) {
       i++; // consumed the pair
       const code = statCode(tn.replace(/^total /i, '').replace(/\bplus\b/gi, ' ').replace(/,/g, ' ').replace(/\band\b/gi, ' '), league);
       if (!code) { unknownStats.add(tn); continue; }
+      dkTypeMap[o.type?.name] = code;
       const over = parseAmerican(o.odds?.american?.value), under = parseAmerican(u.odds?.american?.value);
       const overOpen = parseAmerican(o.odds?.american?.open), underOpen = parseAmerican(u.odds?.american?.open);
       props.push({
@@ -282,6 +285,22 @@ export async function oddsApiGameLines(league, apiKey) {
       total: tot.find((o) => o.name === 'Over')?.point ?? null,
     };
   });
+}
+
+// ---------------- Odds screen: game lines at many sportsbooks (The Odds API) ----------------
+// Cost: 1 credit per market per 10 books, so moneyline + spread + total at up to 10 books = 3 credits per sport.
+export const BOARD_BOOKS = ['draftkings', 'fanduel', 'betmgm', 'williamhill_us', 'espnbet', 'betrivers', 'fanatics', 'hardrockbet', 'bet365', 'pinnacle'];
+export async function oddsApiBoard(league, apiKey) {
+  if (!apiKey) return null;
+  const L = LEAGUES[league];
+  const url = `https://api.the-odds-api.com/v4/sports/${L.odds}/odds?apiKey=${encodeURIComponent(apiKey)}&markets=h2h,spreads,totals&bookmakers=${BOARD_BOOKS.join(',')}&oddsFormat=american`;
+  const r = await fetch(url).catch(() => null);
+  if (!r || !r.ok) { sourceLogPush(`The Odds API odds screen ${league}`, false, r ? r.status : 'network'); return null; }
+  sourceLogPush(`The Odds API odds screen ${league}`, true, 200);
+  const remaining = Number(r.headers.get('x-requests-remaining'));
+  const spent = Number(r.headers.get('x-requests-last') || 3);
+  const events = await r.json().catch(() => null);
+  return Array.isArray(events) ? { events, remaining: Number.isFinite(remaining) ? remaining : null, spent } : null;
 }
 
 // ---------------- ESPN rosters + game logs (for hit rates) ----------------
