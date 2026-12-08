@@ -105,17 +105,8 @@ export function propMarkets(list) {
   for (const g of list) {
     const byLine = new Map();
     for (const r of g.rows) (byLine.get(r.line) || byLine.set(r.line, []).get(r.line)).push({ book: r.book, a: r.over, b: r.under, at: r.at });
-    // Pinnacle at another line still helps: shift its fair chance to this line.
-    const pin = g.rows.find((r) => r.book === SHARP);
-    for (const [line, rows] of byLine) {
-      const m = { ...g.meta, market: g.meta.statLabel, point: line, sides: ['Over', 'Under'], rows, kind: 'prop' };
-      if (pin && pin.line !== line && !rows.some((r) => r.book === SHARP)) {
-        const pO = overProbAtLine(devig(pin.over, pin.under), pin.line, line, g.meta.stat || '');
-        // Put a synthetic Pinnacle row at this line so fairTwoWay uses it.
-        if (pO != null) rows.push({ book: SHARP, a: probToPrice(pO), b: probToPrice(1 - pO), synthetic: true });
-      }
-      out.push(m);
-    }
+    // Only same-line prices are compared: estimating Pinnacle at a different line created fake edges on low lines.
+    for (const [line, rows] of byLine) out.push({ ...g.meta, market: g.meta.statLabel, point: line, sides: ['Over', 'Under'], rows, kind: 'prop' });
   }
   return out;
 }
