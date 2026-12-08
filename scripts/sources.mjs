@@ -147,6 +147,7 @@ export async function espnInjuries(league) {
         team: team.displayName,
         player: inj.athlete?.displayName,
         key: normName(inj.athlete?.displayName),
+        id: inj.athlete?.id || (JSON.stringify(inj.athlete?.links || []).match(/\/id\/(\d+)/) || [])[1] || null,
         pos: inj.athlete?.position?.abbreviation,
         status: inj.status, // Out, Questionable, Doubtful, Day-To-Day...
         note: inj.shortComment || inj.longComment || '',
@@ -387,9 +388,9 @@ const LOG_COLS = {
   sog: [['shotsTotal', 'shots', 'shotsOnGoal']], saves: [['saves']], goals: [['goals']], hits: [['hits']], nhl_blk: [['blockedShots']],
 };
 
-export async function espnGameLog(league, athleteId) {
+export async function espnGameLog(league, athleteId, { season = null, max = 20 } = {}) {
   const L = LEAGUES[league];
-  const j = await getJSON(`https://site.web.api.espn.com/apis/common/v3/sports/${L.espn}/athletes/${athleteId}/gamelog`);
+  const j = await getJSON(`https://site.web.api.espn.com/apis/common/v3/sports/${L.espn}/athletes/${athleteId}/gamelog${season ? `?season=${season}` : ''}`);
   if (!j) return null;
   const names = j.names || [];
   const games = [];
@@ -415,7 +416,7 @@ export async function espnGameLog(league, athleteId) {
     }
     return null;
   };
-  const out = { names, games: games.slice(0, 20).map((g) => {
+  const out = { names, games: games.slice(0, max).map((g) => {
     const row = { id: g.id, date: g.date, opp: g.opp };
     for (const [code, parts] of Object.entries(LOG_COLS)) {
       let sum = 0, ok = true;

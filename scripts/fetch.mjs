@@ -212,22 +212,42 @@ for (const [k, arr] of Object.entries(history)) {
 const firstToday = (k) => (history[k] || []).find((x) => now - new Date(x[0]) < 24 * HOUR) || null;
 
 // ---------------- Hit rates from ESPN game logs ----------------
-const logs = {};
+const logs = {}, prevLogs = {};
 for (const lg of leagues) {
   const lf = path.join(DATA, 'cache', `logs-${lg}.json`);
   const cache = readJSON(lf, {});
   const ids = [...new Set(dkProps.filter((p) => p.league === lg).map((p) => p.athleteId))];
+  // Teammates who are out/doubtful today: their logs show which games the player played without them.
+  const propTeams = new Set(dkProps.filter((p) => p.league === lg).map((p) => names[`${lg}|${p.athleteId}`]?.team).filter(Boolean));
+  const outIds = [...new Set(injuries.filter((i) => i.league === lg && i.id && /^out$|doubtful/i.test(i.status || '')).map((i) => i.id))];
   // Players with an app pick whose game ended but no result yet: refresh their log so the pick can be graded.
   const toGrade = [...new Set(Object.values(picks).filter((k) => k.league === lg && !k.result && gameOver(k) && (!cache[k.athleteId] || new Date(cache[k.athleteId].at) < new Date(k.start).getTime() + 3 * HOUR)).map((k) => k.athleteId))];
-  const todo = [...new Set([...toGrade.filter((id) => !cache[id] || now - new Date(cache[id].at) > 30 * 60e3), ...ids.filter((id) => !cache[id] || now - new Date(cache[id].at) > 12 * HOUR)])].slice(0, MAX_LOGS_PER_RUN);
+  const todo = [...new Set([...toGrade.filter((id) => !cache[id] || now - new Date(cache[id].at) > 30 * 60e3), ...ids.filter((id) => !cache[id] || now - new Date(cache[id].at) > 12 * HOUR), ...outIds.filter((id) => !cache[id] || now - new Date(cache[id].at) > 24 * HOUR)])].slice(0, MAX_LOGS_PER_RUN);
   let logNames = null;
   await pool(todo, 6, async (id) => {
     const log = await espnGameLog(lg, id);
     if (log) { cache[id] = { at: t, games: log.games }; logNames ||= log.names; }
   });
   if (logNames) console.log(`ESPN ${lg} game log columns:`, logNames.join(','));
+  for (const [id, v] of Object.entries(cache)) if (now - new Date(v.at) > 4 * 24 * HOUR) delete cache[id];
   writeJSON(lf, cache);
   logs[lg] = cache;
+  // Last season's games (for "vs this team" splits). They never change, so keep them a week.
+  if (!isSoccer(lg)) {
+    const pf = path.join(DATA, 'cache', `logs-prev-${lg}.json`);
+    const prev = readJSON(pf, {});
+    const yr = new Date().getUTCMonth() >= 7 ? new Date().getUTCFullYear() : new Date().getUTCFullYear() - 1; // season start year
+    const prevSeason = lg === 'NFL' ? yr - 1 : yr; // ESPN labels NBA/NHL seasons by the year they end
+    const want = ids.filter((id) => !prev[id] || now - new Date(prev[id].at) > 7 * 24 * HOUR).slice(0, 80);
+    await pool(want, 6, async (id) => {
+      const log = await espnGameLog(lg, id, { season: prevSeason, max: 90 });
+      prev[id] = { at: t, games: log ? log.games.map((g) => { const { date, ...rest } = g; return rest; }) : [] };
+    });
+    for (const [id, v] of Object.entries(prev)) if (now - new Date(v.at) > 10 * 24 * HOUR) delete prev[id];
+    writeJSON(pf, prev);
+    prevLogs[lg] = prev;
+    if (want.length) console.log(`${lg} last-season logs fetched: ${want.length} (cached ${Object.keys(prev).length})`);
+  }
 }
 
 function hitRates(league, athleteId, stat, line, oppAbbr) {
@@ -236,14 +256,41 @@ function hitRates(league, athleteId, stat, line, oppAbbr) {
   const vals = log.games.map((g) => ({ v: g[stat], opp: g.opp })).filter((x) => x.v != null);
   if (!vals.length) return null;
   const rate = (arr) => (arr.length ? arr.filter((x) => x.v > line).length / arr.length : null);
-  const vsOpp = vals.filter((x) => x.opp && oppAbbr && x.opp.toUpperCase() === oppAbbr.toUpperCase());
+  // vs today's opponent: this season + last season (same stat, same line).
+  const seen = new Set(log.games.map((g) => g.id));
+  const prevVals = (prevLogs[league]?.[athleteId]?.games || []).filter((g) => !seen.has(g.id)).map((g) => ({ v: g[stat], opp: g.opp })).filter((x) => x.v != null);
+  const vsOpp = [...vals, ...prevVals].filter((x) => x.opp && oppAbbr && x.opp.toUpperCase() === oppAbbr.toUpperCase());
   const avg = (arr) => arr.reduce((s, x) => s + x.v, 0) / arr.length;
   return {
     l5: rate(vals.slice(0, 5)), l10: rate(vals.slice(0, 10)), l20: rate(vals.slice(0, 20)),
-    vsOpp: rate(vsOpp), vsOppN: vsOpp.length,
+    vsOpp: rate(vsOpp), vsOppN: vsOpp.length, vsOppHit: vsOpp.filter((x) => x.v > line).length,
+    vsOppAvg: vsOpp.length ? Math.round(avg(vsOpp) * 10) / 10 : null, vsOppLast: vsOpp.slice(0, 6).map((x) => x.v),
     avg10: Math.round(avg(vals.slice(0, 10)) * 10) / 10,
     last10: vals.slice(0, 10).map((x) => x.v),
   };
+}
+
+// With / without a teammate who is out today, from both players' game logs (this season).
+// A game counts as "without" when the player played and the teammate did not.
+function withWithout(league, athleteId, stat, line, outList) {
+  const log = logs[league]?.[athleteId];
+  if (!log || !outList.length) return [];
+  const usage = league === 'NBA' ? 'min' : league === 'NHL' ? 'toi' : null;
+  const res = [];
+  for (const o of outList) {
+    const tl = logs[league]?.[o.id];
+    if (!tl || !tl.games.length) continue; // hasn't played this season: the player's normal numbers already reflect it
+    const theirs = new Set(tl.games.map((g) => g.id));
+    // Their log holds their last 20 games; only compare over the span it covers.
+    const since = tl.games.length >= 20 ? new Date(tl.games[tl.games.length - 1].date).getTime() : 0;
+    const rows = log.games.filter((g) => g[stat] != null && new Date(g.date).getTime() >= since);
+    const wo = rows.filter((g) => !theirs.has(g.id)), w = rows.filter((g) => theirs.has(g.id));
+    if (wo.length < 3 || w.length < 3) continue;
+    const sum = (arr, k) => { const v = arr.map((g) => g[k]).filter((x) => x != null); return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null; };
+    res.push({ name: o.name, wo: { n: wo.length, hit: wo.filter((g) => g[stat] > line).length, avg: sum(wo, stat), use: usage ? sum(wo, usage) : null },
+      w: { n: w.length, hit: w.filter((g) => g[stat] > line).length, avg: sum(w, stat), use: usage ? sum(w, usage) : null } });
+  }
+  return res.sort((a, b) => Math.abs(b.wo.avg - b.w.avg) - Math.abs(a.wo.avg - a.w.avg)).slice(0, 2);
 }
 
 // ---------------- Official league injury reports: double-check ESPN ----------------
@@ -278,6 +325,8 @@ const goalieTeams = new Set(Object.keys(goalies?.byTeam || {}));
 
 // ---------------- Build the prop list ----------------
 const outByTeam = {};
+const outIdsByTeam = {};
+for (const i of injuries) if (i.id && i.team && /^out$|doubtful/i.test(i.status || '')) (outIdsByTeam[`${i.league}|${i.team}`] ||= []).push({ id: i.id, key: i.key, name: i.player });
 for (const i of injuries) if (/^out$|doubtful/i.test(i.status || '')) (outByTeam[`${i.league}|${i.team}`] ||= []).push(i.player);
 const injByKey = new Map(injuries.map((i) => [`${i.league}|${i.key}`, i]));
 const ppIndex = new Map(ppLines.map((l) => [`${l.league}|${l.key}|${l.stat}`, l]));
@@ -368,6 +417,7 @@ const props = dkProps.map((p) => {
       return { starter: exp.key === key, expected: exp.name, espn: exp.espn || null, df: exp.df || null, conflict: exp.conflict?.name || null };
     })() : null,
     teammatesOut: team ? (outByTeam[`${p.league}|${team.name}`] || []).filter((n) => normName(n) !== key).slice(0, 6) : [],
+    without: team ? withWithout(p.league, p.athleteId, p.stat, line, (outIdsByTeam[`${p.league}|${team.name}`] || []).filter((o) => o.key !== key)) : [],
     hits: hitRates(p.league, p.athleteId, p.stat, line, opp?.abbr),
     seenFirst: first ? { line: first[1], fairOver: first[2] } : null,
   };

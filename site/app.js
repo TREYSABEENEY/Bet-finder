@@ -142,7 +142,17 @@ function propTags(p, e) {
     if (g.lines?.total) t.push(`<span class="tag">Game total ${g.lines.total}</span>`);
     if (g.lines?.spread != null && Math.abs(g.lines.spread) >= 10) t.push('<span class="tag warn">Possible blowout (starters may sit late)</span>');
   }
-  if (p.hits?.vsOppN >= 2) t.push(`<span class="tag ${p.hits.vsOpp >= 0.6 ? 'good' : p.hits.vsOpp <= 0.4 ? 'bad' : ''}">vs ${esc(p.opp)}: ${pct(p.hits.vsOpp)} over (${p.hits.vsOppN} games)</span>`);
+  // Matchup and teammate splits: context only (small samples), never part of the ranking.
+  const small = (n) => (n < 5 ? ' · small sample' : '');
+  if (p.hits?.vsOppN >= 2) {
+    const hit = p.hits.vsOppHit ?? Math.round(p.hits.vsOpp * p.hits.vsOppN);
+    t.push(`<span class="tag ${p.hits.vsOppN >= 4 && p.hits.vsOpp >= 0.7 ? 'good' : p.hits.vsOppN >= 4 && p.hits.vsOpp <= 0.3 ? 'bad' : ''}" title="${esc((p.hits.vsOppLast || []).join(', '))}">vs ${esc(p.opp)}: over ${lineOf(p) === p.line ? '' : p.line + ' '}in ${hit}/${p.hits.vsOppN}${p.hits.vsOppAvg != null ? `, avg ${p.hits.vsOppAvg}` : ''} (this + last season${small(p.hits.vsOppN)})</span>`);
+  }
+  for (const w of p.without || []) {
+    const up = w.wo.avg > w.w.avg;
+    const use = w.wo.use != null && w.w.use != null ? ` · ${p.league === 'NHL' ? 'ice time' : 'minutes'} ${w.wo.use} vs ${w.w.use}` : '';
+    t.push(`<span class="tag ${Math.abs(w.wo.avg - w.w.avg) >= Math.max(1, 0.1 * w.w.avg) && w.wo.n >= 5 ? (up ? 'good' : 'bad') : ''}">Without ${esc(w.name)} (out today): over in ${w.wo.hit}/${w.wo.n}, avg ${w.wo.avg} · with him: ${w.w.hit}/${w.w.n}, avg ${w.w.avg}${use}${small(w.wo.n)}</span>`);
+  }
   return t.join('');
 }
 
@@ -746,6 +756,9 @@ function viewPlayers() {
     const favList = [...new Map(all.filter(isFav).map((p) => [favKey(p), p])).values()];
     if (favList.length) h += `<h2>★ Favorites</h2>` + favList.map((p) => `<button class="chiprow" data-q="${esc(p.player)}">${headshot(p, 'hs sm')}<b>${esc(p.player)}</b> <span class="small">${esc(p.team || '')}</span></button>`).join('');
     const hot = starters(all).filter((p) => !p.live && p.hits?.l10 != null && (p.hits.l10 >= 0.8 || p.hits.l10 <= 0.2)).sort((a, b) => Math.abs(b.hits.l10 - 0.5) - Math.abs(a.hits.l10 - 0.5));
+    const boosts = starters(all).filter((p) => !p.live && (p.without || []).some((w) => w.wo.n >= 3 && w.wo.avg >= w.w.avg * 1.12 && w.wo.avg - w.w.avg >= 1))
+      .sort((a, b) => Math.max(...b.without.map((w) => w.wo.avg / (w.w.avg || 1))) - Math.max(...a.without.map((w) => w.wo.avg / (w.w.avg || 1))));
+    h += `<h2>Teammate out boosts</h2><div class="small" style="margin:0 2px 6px">A teammate is out today, and this player's numbers go up when he's missing (this season, 3+ games each way). Tap for the split.</div>` + (rows(boosts.slice(0, 25), { showGame: true }) || '<div class="small">None right now.</div>');
     h += `<h2>Hot streaks</h2><div class="small" style="margin:0 2px 6px">Over this line in 8+ of the last 10.</div>` + (rows(hot.filter((p) => p.hits.l10 >= 0.8).slice(0, 25), { showGame: true }) || '<div class="small">None right now.</div>');
     h += `<h2>Cold streaks</h2><div class="small" style="margin:0 2px 6px">Under this line in 8+ of the last 10.</div>` + (rows(hot.filter((p) => p.hits.l10 <= 0.2).slice(0, 25), { showGame: true }) || '<div class="small">None right now.</div>');
     return h;
