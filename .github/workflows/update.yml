@@ -43,6 +43,7 @@ jobs:
       - name: Pull fresh data
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          NTFY_TOPIC: ${{ vars.NTFY_TOPIC }}
         run: node scripts/fetch.mjs
 
       - name: Save data for next run

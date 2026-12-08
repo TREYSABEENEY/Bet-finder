@@ -5,6 +5,7 @@ import path from 'node:path';
 import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig } from './lib.mjs';
 import { gameMarkets, propMarkets, scan } from './ev.mjs';
 import { addWeather, updateRefHistory, addRefs } from './factors.mjs';
+import { buildAlerts, sendAlerts } from './alerts.mjs';
 import {
   espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
@@ -640,6 +641,14 @@ writeJSON(path.join(OUT, 'latest.json'), latest);
   writeJSON(path.join(OUT, 'closing.json'), Object.fromEntries(Object.entries(closing).filter(([, v]) => new Date(v.start) <= now)));
 }
 writeJSON(path.join(DATA, 'history.json'), history);
+// ---------------- Phone alerts (ntfy) ----------------
+{
+  const af = path.join(DATA, 'cache', 'alerts.json');
+  const store = readJSON(af, {});
+  const res = await sendAlerts(buildAlerts({ odds, props, games, history, now, BE }), store, { topic: process.env.NTFY_TOPIC, now });
+  writeJSON(af, store);
+  console.log(`Alerts: ${res.fresh} new, ${res.sent} sent${res.seeded ? ' (first run: remembered, not sent)' : ''}${process.env.NTFY_TOPIC ? '' : ' (alerts off: no NTFY_TOPIC)'}${res.error ? ' error ' + res.error : ''}`);
+}
 writeJSON(path.join(DATA, 'picks.json'), picks);
 writeJSON(path.join(DATA, 'cache', 'board.json'), boardStore);
 for (const k of Object.keys(restCache)) if (!k.endsWith(dayKey)) delete restCache[k];
