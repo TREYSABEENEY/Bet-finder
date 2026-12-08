@@ -1,0 +1,13 @@
+# Accuracy check: compares the app's data with independent sources. Start it by hand. Uses ~8 Odds API credits.
+name: Accuracy check
+on: workflow_dispatch
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/verify.mjs
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
