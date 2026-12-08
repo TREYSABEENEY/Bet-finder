@@ -73,6 +73,8 @@ function edgeOf(p) {
   if (fo == null) return null;
   const side = fo >= 0.5 ? 'Over' : 'Under';
   const prob = side === 'Over' ? fo : 1 - fo;
+  // A lopsided DraftKings line (over 62%) is rarely the line PrizePicks posts. Don't rank it unless the PrizePicks line is known.
+  if (prob > 0.62 && !p.pp && overrides[pid(p)] == null) return null;
   return { side, prob, edge: prob - S.breakeven / 100, line };
 }
 function probFor(p, side) {
@@ -112,6 +114,7 @@ function propTags(p, e) {
     const agree = theirs >= S.breakeven / 100;
     t.push(`<span class="tag ${agree ? 'good' : 'warn'}" title="${esc(list)}">${agree ? 'Other books agree' : 'Other books disagree'}: ${pct(theirs)} at ${p.market.books.length} book${p.market.books.length > 1 ? 's' : ''} (${esc(list)})</span>`);
   }
+  if (!p.pp && overrides[pid(p)] == null && !p.stale) { const fo0 = overAt(p.dk?.fairOver, p.dk?.line, lineOf(p), p.stat); if (fo0 != null && Math.max(fo0, 1 - fo0) > 0.62) t.push('<span class="tag warn">Lopsided DraftKings odds: PrizePicks probably has a different line. Type it in to see the edge.</span>'); }
   // Research-backed cautions.
   if (/rec_yds|rush_yds/.test(p.stat) && p.dk.line < 20) t.push(`<span class="tag ${e?.side === 'Under' ? 'good' : 'warn'}">Low yardage line: unders hit more often here</span>`);
   if (p.stat === 'saves') t.push('<span class="tag warn">Confirm the starting goalie before betting</span>');

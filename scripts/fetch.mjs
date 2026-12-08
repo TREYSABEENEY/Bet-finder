@@ -305,6 +305,7 @@ for (const p of props) {
     const side = p.fairOver >= 0.5 ? 'Over' : 'Under';
     const prob = side === 'Over' ? p.fairOver : 1 - p.fairOver;
     if (prob - BE <= 0) continue;
+    if (prob > 0.62 && !p.pp) continue; // lopsided DraftKings line: PrizePicks likely posts a different one (the app doesn't rank these)
     picks[id] = { league: p.league, gameId: p.gameId, athleteId: p.athleteId, player: p.player, team: p.team, opp: p.opp, stat: p.stat, statLabel: p.statLabel,
       start: g.start, t, line: p.line, src: p.pp ? 'PrizePicks' : 'DraftKings', side, prob: round(prob), books: p.market?.books?.length || 0 };
   }
@@ -313,6 +314,7 @@ for (const p of props) {
 }
 for (const [id, k] of Object.entries(picks)) {
   if (now - new Date(k.start) > 60 * 24 * HOUR) { delete picks[id]; continue; }
+  if (!k.result && k.prob > 0.62 && k.src !== 'PrizePicks') { delete picks[id]; continue; }
   if (k.result || !gameOver(k)) continue;
   const games0 = logs[k.league]?.[k.athleteId]?.games || [];
   const row = games0.find((x) => x.id === k.gameId) || games0.find((x) => !x.id && Math.abs(new Date(x.date) - new Date(k.start)) < 12 * HOUR);
