@@ -1,27 +1,28 @@
-const UA = { 'user-agent': 'Mozilla/5.0 (compatible; BetFinder/1.0)' };
-const j = async (u) => { try { const r = await fetch(u, { headers: UA }); return r.ok ? await r.json() : { _s: r.status }; } catch (e) { return { _e: e.message }; } };
-const t = async (u) => { try { const r = await fetch(u, { headers: UA }); return { s: r.status, t: await r.text() }; } catch (e) { return { s: e.message, t: '' }; } };
-// NBA referee assignments (official)
-const ra = await t('https://official.nba.com/referee-assignments/');
-console.log('NBA ref page', ra.s, ra.t.length);
-const tbl = ra.t.slice(ra.t.indexOf('<table'), ra.t.indexOf('</table>') + 8).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-console.log('NBA ref table', tbl.slice(0, 900));
-const rb = await t('https://official.nba.com/robots.txt'); console.log('robots', rb.t.slice(0, 400));
-// ESPN NBA summary officials (final game yesterday)
-const d = new Date(Date.now() - 86400000).toISOString().slice(0, 10).replace(/-/g, '');
-const sb = await j(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${d}`);
-const ev = sb.events?.[0];
-if (ev) { const s = await j(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${ev.id}`); console.log('ESPN NBA officials', JSON.stringify(s.gameInfo?.officials || null).slice(0, 300), 'pickcenter total', s.pickcenter?.[0]?.overUnder); }
-const sbT = await j('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard');
-const evT = sbT.events?.find((e) => e.status.type.state === 'pre');
-if (evT) { const s = await j(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${evT.id}`); console.log('ESPN NBA officials pregame', JSON.stringify(s.gameInfo?.officials || null).slice(0, 300)); }
-// NFL: weather + venue + officials for next games
-const nf = await j('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard');
-for (const e of (nf.events || []).slice(0, 3)) { const c = e.competitions[0]; console.log('NFL', e.shortName, JSON.stringify(e.weather || null), JSON.stringify(c.venue?.address), c.venue?.indoor); }
-const ne = nf.events?.find((e) => e.status.type.state === 'pre') || nf.events?.[0];
-if (ne) { const s = await j(`https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=${ne.id}`); console.log('NFL officials', JSON.stringify(s.gameInfo?.officials || null).slice(0, 300), 'weather', JSON.stringify(s.gameInfo?.weather || null)); }
-// Open-Meteo
-const geo = await j('https://geocoding-api.open-meteo.com/v1/search?name=Kansas%20City&count=1&country_code=US');
-console.log('geo', JSON.stringify(geo.results?.[0] || geo).slice(0, 200));
-const wx = await j('https://api.open-meteo.com/v1/forecast?latitude=39.1&longitude=-94.58&hourly=wind_speed_10m,wind_gusts_10m,precipitation_probability,temperature_2m&wind_speed_unit=mph&temperature_unit=fahrenheit&forecast_days=7&timezone=UTC');
-console.log('wx', JSON.stringify(wx.hourly ? { t: wx.hourly.time.slice(0, 2), w: wx.hourly.wind_speed_10m.slice(0, 2) } : wx).slice(0, 300));
+// Spot-check the live data for the new features.
+const d = await (await fetch('https://treysabeeney.github.io/Bet-finder/data/latest.json?t=' + Date.now())).json();
+const P = d.props;
+console.log('updated', d.updated, 'props', P.length);
+const w = P.filter((p) => p.without?.length);
+console.log('with/without splits', w.length);
+for (const p of w.slice(0, 5)) console.log(' ', p.player, p.statLabel, p.line, JSON.stringify(p.without));
+const v = P.filter((p) => p.hits?.vsOppN >= 2);
+console.log('vs opponent (2+ games)', v.length, 'of', P.filter((p) => p.hits).length, '| 4+ games', P.filter((p) => p.hits?.vsOppN >= 4).length);
+for (const p of v.slice(0, 4)) console.log(' ', p.player, p.statLabel, p.line, 'vs', p.opp, `${p.hits.vsOppHit}/${p.hits.vsOppN}`, 'avg', p.hits.vsOppAvg, JSON.stringify(p.hits.vsOppLast));
+const g = P.filter((p) => p.goalie);
+console.log('saves props with goalie check', g.length, JSON.stringify(g.slice(0, 8).map((p) => [p.player, p.goalie.starter, p.goalie.expected, p.goalie.espn, p.goalie.df, p.goalie.conflict])));
+for (const x of d.games.filter((x) => x.refInfo)) console.log('refs', x.league, x.away.abbr, '@', x.home.abbr, JSON.stringify(x.refInfo).slice(0, 500));
+for (const x of d.games.filter((x) => x.wx)) console.log('wx', x.away.abbr, '@', x.home.abbr, x.city, JSON.stringify(x.wx));
+const inj = d.injuries.filter((i) => i.official);
+console.log('injuries with an official status', inj.length, JSON.stringify(inj.slice(0, 6).map((i) => [i.league, i.player, i.status, i.official])));
+console.log('ids on hits', P.filter((p) => p.hits?.ids).length, 'ppOld', P.filter((p) => p.ppOld).length, 'ud', P.filter((p) => p.ud).length);
+const c = await fetch('https://treysabeeney.github.io/Bet-finder/data/closing.json?t=' + Date.now());
+const cj = c.ok ? await c.json() : null;
+console.log('closing.json', c.status, cj ? Object.keys(cj).length + ' closed entries; sample ' + JSON.stringify(Object.entries(cj).slice(0, 2)) : '');
+// Spot-check one with/without split by hand from ESPN game logs.
+if (w[0]) {
+  const p = w[0];
+  const lg = { NBA: 'basketball/nba', NFL: 'football/nfl', NHL: 'hockey/nhl' }[p.league];
+  const log = await (await fetch(`https://site.web.api.espn.com/apis/common/v3/sports/${lg}/athletes/${p.athleteId}/gamelog`)).json();
+  console.log('hand check:', p.player, 'events in ESPN log', Object.keys(log.events || {}).length);
+}
+console.log('size KB', Math.round(JSON.stringify(d).length / 1024));
