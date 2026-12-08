@@ -126,7 +126,13 @@ function propTags(p, e) {
   if (!p.pp && overrides[pid(p)] == null && !p.stale) { const fo0 = overAt(p.dk?.fairOver, p.dk?.line, lineOf(p), p.stat); if (fo0 != null && Math.max(fo0, 1 - fo0) > 0.62) t.push('<span class="tag warn">Lopsided DraftKings odds: PrizePicks probably has a different line. Type it in to see the edge.</span>'); }
   // Research-backed cautions.
   if (/rec_yds|rush_yds/.test(p.stat) && p.dk.line < 20) t.push(`<span class="tag ${e?.side === 'Under' ? 'good' : 'warn'}">Low yardage line: unders hit more often here</span>`);
-  if (p.stat === 'saves') t.push('<span class="tag warn">Confirm the starting goalie before betting</span>');
+  if (p.stat === 'saves') {
+    const gl = p.goalie, src = gl ? [gl.espn && `ESPN: ${gl.espn}`, gl.df && `Daily Faceoff: ${gl.df}`].filter(Boolean).join(', ') : '';
+    if (!gl) t.push('<span class="tag warn">Confirm the starting goalie before betting</span>');
+    else if (!gl.starter) t.push(`<span class="tag bad">Not expected to start: ${esc(gl.expected)} is (${esc(src)}). Not ranked.</span>`);
+    else if (gl.conflict) t.push(`<span class="tag warn">Sources disagree on the starter (other source says ${esc(gl.conflict)}). Confirm before betting.</span>`);
+    else t.push(`<span class="tag ${/confirmed/i.test(src) ? 'good' : 'warn'}">${/confirmed/i.test(src) ? 'Starting goalie' : 'Expected starter, not confirmed yet'} (${esc(src)})</span>`);
+  }
   const g = gameById(p.gameId);
   if (g && (g.home.abbr === p.team || g.away.abbr === p.team)) {
     const isHome = g.home.abbr === p.team;
@@ -310,7 +316,7 @@ function propRow(p, { showGame = false, statFirst = false } = {}) {
 }
 const rows = (list, opts) => [...list].sort((x, y) => isFav(y) - isFav(x)).map((p) => propRow(p, opts)).join('');
 // Only bets you can still place: game not started (except on Live), player not ruled out.
-const available = (p) => { const g = gameById(p.gameId); if (!g || g.state === 'post') return false; if (!p.live && g.state !== 'pre') return false; return !(p.injury && /^out$|doubtful|suspen/i.test(p.injury.status || '')); };
+const available = (p) => { const g = gameById(p.gameId); if (!g || g.state === 'post') return false; if (!p.live && g.state !== 'pre') return false; if (p.goalie && !p.goalie.starter) return false; return !(p.injury && /^out$|doubtful|suspen|injured reserve/i.test(p.injury.status || '')); };
 const ago = (iso) => { if (!iso) return ''; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : `${Math.round(m / 1440)} d ago`; };
 const starters = (list) => (S.bench ? list : list.filter((p) => p.role !== 'bench')).filter(available);
 const byEdge = (list) => list.filter((p) => edgeOf(p)).sort((a, b) => edgeOf(b).edge - edgeOf(a).edge);

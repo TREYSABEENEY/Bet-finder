@@ -426,3 +426,55 @@ export async function espnGameLog(league, athleteId) {
   }) };
   return out;
 }
+
+// ---------------- NFL official injury report (NFL.com, public page) ----------------
+// Teams file it Wed-Sat; game status is Out / Doubtful / Questionable. Returns null when
+// the page is last week's report (every game on it has already been played).
+const MONTHS = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+export async function nflOfficialInjuries() {
+  const html = await getText('https://www.nfl.com/injuries/', { name: 'NFL official injury report' });
+  const week = (html.match(/Injuries - WEEK (\d+)/i) || [])[1] || '?';
+  const now = new Date();
+  const dates = [...html.matchAll(/(?:MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY), ([A-Z]+) (\d+)(?:ST|ND|RD|TH)/g)].map((m) => {
+    const mo = MONTHS.indexOf(m[1]);
+    let y = now.getUTCFullYear();
+    if (mo === 0 && now.getUTCMonth() === 11) y += 1; else if (mo === 11 && now.getUTCMonth() === 0) y -= 1;
+    return Date.UTC(y, mo, +m[2], 12);
+  }).filter((d) => !Number.isNaN(d));
+  // Game day (noon UTC) + 1 day: anything older means this is last week's report.
+  if (!dates.length || Math.max(...dates) + 86400000 * 1.5 < now.getTime()) return { week, stale: true, players: {} };
+  const players = {};
+  for (const m of html.matchAll(/<tr>\s*<td[^>]*>\s*<a[^>]*>\s*([^<]+?)\s*<\/a>\s*<\/td>\s*<td>([^<]*)<\/td>\s*<td>([^<]*)<\/td>\s*<td>([^<]*)<\/td>\s*<td>([^<]*)<\/td>/g)) {
+    const [, name, pos, injury, practice, game] = m.map((x) => (x || '').trim());
+    if (!game && !/Did Not/i.test(practice)) continue;
+    players[normName(name)] = { name, pos, status: game || 'Questionable', practice, injury, note: [injury, practice].filter(Boolean).join(', ') };
+  }
+  return { week, stale: false, at: `Week ${week}`, players };
+}
+
+// ---------------- NHL starting goalies: ESPN + Daily Faceoff (public page) ----------------
+// Returns { byTeam: { ABBR: { name, key, espn, df, sources } } } for today's games.
+export async function nhlStartingGoalies() {
+  const byTeam = {};
+  const sb = await getJSON('https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard', { name: 'ESPN NHL probable goalies' }).catch(() => null);
+  for (const e of sb?.events || []) for (const c of e.competitions?.[0]?.competitors || []) {
+    const p = (c.probables || []).find((x) => x.name === 'probableStartingGoalie') || c.probables?.[0];
+    if (p?.athlete) byTeam[c.team.abbreviation] = { name: p.athlete.displayName, key: normName(p.athlete.displayName), espn: p.status?.name || 'Expected', teamName: c.team.displayName };
+  }
+  let dfOk = false;
+  try {
+    const html = await getText('https://www.dailyfaceoff.com/starting-goalies', { name: 'Daily Faceoff starting goalies' });
+    const j = JSON.parse(html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)[1]);
+    for (const g of j.props?.pageProps?.data || []) for (const side of ['home', 'away']) {
+      const name = g[`${side}GoalieName`]; if (!name) continue;
+      const teamName = g[`${side}TeamName`];
+      const ab = Object.keys(byTeam).find((a) => byTeam[a].teamName === teamName) || g[`${side}TeamAbbreviation`];
+      const df = g[`${side}NewsStrengthName`] || 'Unconfirmed';
+      const cur = byTeam[ab];
+      if (cur && cur.key !== normName(name)) cur.conflict = { name, df };
+      else byTeam[ab] = { ...(cur || { name, key: normName(name), teamName }), df };
+    }
+    dfOk = true;
+  } catch { /* Daily Faceoff unavailable: ESPN alone */ }
+  return { byTeam, dfOk };
+}

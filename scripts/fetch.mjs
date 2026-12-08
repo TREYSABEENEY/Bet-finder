@@ -5,7 +5,7 @@ import path from 'node:path';
 import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig } from './lib.mjs';
 import { gameMarkets, propMarkets, scan } from './ev.mjs';
 import {
-  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries,
+  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
 } from './sources.mjs';
 
@@ -246,26 +246,35 @@ function hitRates(league, athleteId, stat, line, oppAbbr) {
   };
 }
 
-// ---------------- Official NBA injury report: double-check ESPN ----------------
-let official = null;
-if (leagues.includes('NBA')) {
-  official = await nbaOfficialInjuries().catch(() => null);
-  if (official) {
-    const rank = { Available: 0, Probable: 1, Questionable: 2, Doubtful: 3, Out: 4 };
-    const espnNBA = new Map(injuries.filter((i) => i.league === 'NBA').map((i) => [i.key, i]));
-    for (const [k, o] of Object.entries(official.players)) {
-      const e = espnNBA.get(k);
+// ---------------- Official league injury reports: double-check ESPN ----------------
+// NBA: the league's PDF. NFL: NFL.com's official report (Wed-Sat). NHL and soccer leagues publish none.
+const officials = {};
+if (leagues.includes('NBA')) officials.NBA = await nbaOfficialInjuries().catch(() => null);
+if (leagues.includes('NFL')) officials.NFL = await nflOfficialInjuries().catch(() => null);
+const official = officials.NBA; // kept for the log line below
+{
+  const rank = { Available: 0, Probable: 1, Questionable: 2, Doubtful: 3, Out: 4, 'Injured Reserve': 4 };
+  for (const [lg, rep] of Object.entries(officials)) {
+    if (!rep || rep.stale) continue;
+    const espn = new Map(injuries.filter((i) => i.league === lg).map((i) => [i.key, i]));
+    for (const [k, o] of Object.entries(rep.players)) {
+      const e = espn.get(k);
       if (e) {
         e.official = o.status;
         // When the league's report is more serious than ESPN's, trust the league.
         if ((rank[o.status] ?? 0) > (rank[(e.status || '').replace(/-.*/, '')] ?? 0)) e.status = o.status;
       } else if (o.status !== 'Available') {
         const who = Object.values(names).find((n) => n.key === k);
-        injuries.push({ league: 'NBA', team: null, player: o.name, key: k, status: o.status, note: 'Official NBA injury report', official: o.status, teamAbbr: who?.team || null });
+        injuries.push({ league: lg, team: null, player: o.name, key: k, status: o.status, note: o.note || `Official ${lg} injury report`, official: o.status, teamAbbr: who?.team || null });
       }
     }
   }
 }
+
+// ---------------- NHL starting goalies: ESPN + Daily Faceoff ----------------
+const goalies = leagues.includes('NHL') ? await nhlStartingGoalies().catch(() => null) : null;
+const goalieByKey = new Map(Object.entries(goalies?.byTeam || {}).map(([ab, g]) => [g.key, { ...g, team: ab }]));
+const goalieTeams = new Set(Object.keys(goalies?.byTeam || {}));
 
 // ---------------- Build the prop list ----------------
 const outByTeam = {};
@@ -354,6 +363,10 @@ const props = dkProps.map((p) => {
     line,
     fairOver: round(overProbAtLine(fairDk, p.line, line, p.stat)),
     injury: inj ? { status: inj.status, note: inj.note, official: inj.official || null } : null,
+    goalie: p.stat === 'saves' && team && goalieTeams.has(team.abbr) ? (() => {
+      const exp = goalies.byTeam[team.abbr];
+      return { starter: exp.key === key, expected: exp.name, espn: exp.espn || null, df: exp.df || null, conflict: exp.conflict?.name || null };
+    })() : null,
     teammatesOut: team ? (outByTeam[`${p.league}|${team.name}`] || []).filter((n) => normName(n) !== key).slice(0, 6) : [],
     hits: hitRates(p.league, p.athleteId, p.stat, line, opp?.abbr),
     seenFirst: first ? { line: first[1], fairOver: first[2] } : null,
@@ -454,6 +467,7 @@ for (const p of props) {
   const g = gameById.get(p.gameId);
   if (!g || g.state !== 'pre' || p.role !== 'key' || p.stale || p.fairOver == null) continue;
   if (p.injury && /out|doubtful|suspend/i.test(p.injury.status || '')) continue;
+  if (p.goalie && !p.goalie.starter) continue;
   const id = `${p.gameId}|${p.athleteId}|${p.stat}`;
   const closeOver = overProbAtLine(p.dk.fairOver, p.dk.line, picks[id]?.line ?? p.line, p.stat);
   if (!picks[id]) {
@@ -514,6 +528,8 @@ for (const s of sourceLog) {
   if (!cur) families.push({ name: fam, ok: s.ok, status: s.status, count: 1, fails: s.ok ? 0 : 1 });
   else { cur.count++; if (!s.ok) { cur.fails++; cur.status = s.status; } cur.ok = cur.ok || s.ok; }
 }
+if (officials.NFL) families.push({ name: `Official NFL injury report (week ${officials.NFL.week})`, ok: true, status: officials.NFL.stale ? 'last week, not used' : `${Object.keys(officials.NFL.players).length} players`, count: 1, fails: 0 });
+if (goalies) families.push({ name: 'NHL starting goalies (ESPN + Daily Faceoff)', ok: goalieTeams.size > 0, status: `${goalieTeams.size} teams`, count: 1, fails: 0 });
 if (official) families.push({ name: `Official NBA injury report (${official.at})`, ok: true, status: `${Object.keys(official.players).length} players`, count: 1, fails: 0 });
 families.push({ name: 'PrizePicks lines (The Odds API, once a day)', ok: ppLines.length > 0, status: ppLines.length ? `${ppLines.length} lines` : 'none pulled yet today', count: 1, fails: 0 });
 families.push({ name: 'Betting splits rows read', ok: splits.rows.length > 0, status: String(splits.rows.length), count: 1, fails: 0 });
@@ -552,7 +568,7 @@ console.log('Other-book sample:', props.filter((p) => p.market).slice(0, 3).map(
 console.log(`Odds screen: ${odds.screen.length} game markets, ${odds.propScreen.length} prop markets | +EV ${scanned.evs.length} | arbs ${scanned.arbs.length} | board pulls/day ${odds.plan.perDay} | board at ${JSON.stringify(boardAt)}`);
 console.log('Top +EV:', odds.evs.slice(0, 5).map((e) => `${e.game} ${e.player || ''} ${e.market} ${e.point ?? ''} ${e.side} ${e.book} ${e.price} fair ${e.fairOdds} EV ${(e.ev * 100).toFixed(1)}% (${e.fairSrc})`).join(' | '));
 console.log('Arbs:', odds.arbs.slice(0, 3).map((a) => `${a.game} ${a.market} ${a.point ?? ''} ${a.a.book} ${a.a.price} / ${a.b.book} ${a.b.price} = ${(a.profit * 100).toFixed(2)}%`).join(' | '));
-console.log(`Over/Under flips corrected: ${flips} | PrizePicks lines set aside as stale: ${props.filter((p) => p.ppOld).length} | Underdog lines: ${udLines.length} | official NBA injury report: ${official ? Object.keys(official.players).length + ' players (' + official.at + ')' : 'not read'}`);
+console.log(`Over/Under flips corrected: ${flips} | PrizePicks lines set aside as stale: ${props.filter((p) => p.ppOld).length} | Underdog lines: ${udLines.length} | NFL official report: ${officials.NFL ? (officials.NFL.stale ? 'last week (not used)' : Object.keys(officials.NFL.players).length + ' players, week ' + officials.NFL.week) : 'not read'} | NHL goalies: ${goalieTeams.size} teams${goalies?.dfOk ? ' (ESPN + Daily Faceoff)' : ' (ESPN only)'} | official NBA injury report: ${official ? Object.keys(official.players).length + ' players (' + official.at + ')' : 'not read'}`);
 console.log('Unknown stat names:', JSON.stringify(unknown));
 console.log('Sample players:', props.slice(0, 5).map((p) => `${p.player} (${p.team}, ${p.role})`).join(', '));
 for (const s of families) console.log(`${s.ok ? 'OK  ' : 'FAIL'} ${s.name} (${s.count} calls, ${s.fails} failed) ${s.fails ? s.status : ''}`);
