@@ -5,7 +5,7 @@ import path from 'node:path';
 import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig } from './lib.mjs';
 import { gameMarkets, propMarkets, scan } from './ev.mjs';
 import {
-  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch,
+  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
 } from './sources.mjs';
 
@@ -54,7 +54,7 @@ function boardPlan() {
 }
 const inGameHours = () => { const h = now.getUTCHours(); return h >= 15 || h < 5; };
 
-const games = [], injuries = [], dkProps = [], ppLines = [], bookLines = [], unknown = {};
+const games = [], injuries = [], dkProps = [], ppLines = [], bookLines = [], udLines = [], unknown = {};
 const b2b = new Set();
 
 const restCache = readJSON(path.join(DATA, 'cache', 'rest.json'), {}); // "EPL|teamId|day" -> last match
@@ -94,13 +94,23 @@ for (const lg of leagues) {
 
   // PrizePicks lines via The Odds API: once per game day per league (after 7am PT), within the daily credit budget.
   // (After 18 UTC = 10 AM PT / 1 PM ET: lines are up and closer to game time. "books" = other sportsbooks priced in the same call.)
-  if (ODDS_KEY && (ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= 18) {
+  // Second "pre-game" pull about an hour before the first game, only if credits are spare after the month's needs.
+  const firstStart = Math.min(...lgGames.filter((g) => g.state === 'pre').map((g) => new Date(g.start).getTime()));
+  const endM = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const spareCredits = (state.creditsLeft ?? 0) - 40 - Math.max(1, (endM - now) / (24 * HOUR)) * 16;
+  const pregameDue = ppStore[lg]?.day === dayKey && ppStore[lg]?.pregame !== dayKey && Number.isFinite(firstStart)
+    && firstStart - now < 75 * 60e3 && firstStart - now > 15 * 60e3 && spareCredits >= PP_DAILY_CREDITS && PP_MARKETS[lg]?.length;
+  if (ODDS_KEY && (pregameDue || ((ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= 18))) {
     const pp = await oddsApiPrizePicks(lg, ODDS_KEY, PP_DAILY_CREDITS);
-    ppStore[lg] = { day: dayKey, at: t, lines: pp.lines, books: pp.books };
+    ppStore[lg] = { day: dayKey, at: t, lines: pp.lines, books: pp.books, ud: pp.udLines, pregame: pregameDue ? dayKey : ppStore[lg]?.pregame };
     state.ppPulled[lg] = dayKey;
     if (pp.remaining != null && Number.isFinite(pp.remaining)) state.creditsLeft = pp.remaining;
   }
-  if (ppStore[lg]?.day === dayKey) { ppLines.push(...ppStore[lg].lines); bookLines.push(...(ppStore[lg].books || [])); }
+  if (ppStore[lg]?.day === dayKey) {
+    ppLines.push(...ppStore[lg].lines.map((l) => ({ ...l, at: ppStore[lg].at })));
+    bookLines.push(...(ppStore[lg].books || []));
+    udLines.push(...(ppStore[lg].ud || []));
+  }
 
   // Backup game lines from The Odds API, only when ESPN is missing them (max every 12 hours).
   const missing = lgGames.filter((g) => g.state === 'pre' && !g.lines);
@@ -236,11 +246,34 @@ function hitRates(league, athleteId, stat, line, oppAbbr) {
   };
 }
 
+// ---------------- Official NBA injury report: double-check ESPN ----------------
+let official = null;
+if (leagues.includes('NBA')) {
+  official = await nbaOfficialInjuries().catch(() => null);
+  if (official) {
+    const rank = { Available: 0, Probable: 1, Questionable: 2, Doubtful: 3, Out: 4 };
+    const espnNBA = new Map(injuries.filter((i) => i.league === 'NBA').map((i) => [i.key, i]));
+    for (const [k, o] of Object.entries(official.players)) {
+      const e = espnNBA.get(k);
+      if (e) {
+        e.official = o.status;
+        // When the league's report is more serious than ESPN's, trust the league.
+        if ((rank[o.status] ?? 0) > (rank[(e.status || '').replace(/-.*/, '')] ?? 0)) e.status = o.status;
+      } else if (o.status !== 'Available') {
+        const who = Object.values(names).find((n) => n.key === k);
+        injuries.push({ league: 'NBA', team: null, player: o.name, key: k, status: o.status, note: 'Official NBA injury report', official: o.status, teamAbbr: who?.team || null });
+      }
+    }
+  }
+}
+
 // ---------------- Build the prop list ----------------
 const outByTeam = {};
 for (const i of injuries) if (/^out$|doubtful/i.test(i.status || '')) (outByTeam[`${i.league}|${i.team}`] ||= []).push(i.player);
 const injByKey = new Map(injuries.map((i) => [`${i.league}|${i.key}`, i]));
 const ppIndex = new Map(ppLines.map((l) => [`${l.league}|${l.key}|${l.stat}`, l]));
+const udIndex = new Map(udLines.map((l) => [`${l.league}|${l.key}|${l.stat}`, l]));
+let flips = 0;
 const gameById = new Map(games.map((g) => [g.id, g]));
 const booksByKey = new Map();
 for (const b of bookLines) (booksByKey.get(`${b.league}|${b.key}|${b.stat}`) || booksByKey.set(`${b.league}|${b.key}|${b.stat}`, []).get(`${b.league}|${b.key}|${b.stat}`)).push(b);
@@ -280,9 +313,21 @@ const props = dkProps.map((p) => {
   if (g && who.team) side = g.home.abbr === who.team ? 'home' : g.away.abbr === who.team ? 'away' : null;
   const team = side ? g[side] : null;
   const opp = side ? g[side === 'home' ? 'away' : 'home'] : null;
+  // Guard against a flipped Over/Under pair: compare with DraftKings' own prices from The Odds API at the same line.
+  const dkSnap = (booksByKey.get(`${p.league}|${key}|${p.stat}`) || []).find((b) => b.book === 'draftkings' && b.line === p.line);
+  if (dkSnap && p.over != null && p.under != null) {
+    const direct = Math.abs(p.over - dkSnap.over) + Math.abs(p.under - dkSnap.under);
+    const swapped = Math.abs(p.over - dkSnap.under) + Math.abs(p.under - dkSnap.over);
+    if (swapped + 10 < direct && swapped <= 20) { [p.over, p.under] = [p.under, p.over]; p.fairOver = devig(p.over, p.under); flips++; }
+  }
   const pp = ppIndex.get(`${p.league}|${key}|${p.stat}`);
-  const ppLine = pp ? pp.line : null;
+  // A PrizePicks line is from the daily pull. If DraftKings' line has moved since, PrizePicks has probably moved too,
+  // so we stop using that PrizePicks line (it would show a fake "line gap").
+  const dkAtPull = dkSnap ? dkSnap.line : (booksByKey.get(`${p.league}|${key}|${p.stat}`) || []).find((b) => b.book === 'draftkings')?.line;
+  const ppStale = !!pp && dkAtPull != null && dkAtPull !== p.line;
+  const ppLine = pp && !ppStale ? pp.line : null;
   const line = ppLine ?? p.line;
+  const ud = udIndex.get(`${p.league}|${key}|${p.stat}`);
   const mkt = consensus(p, key);
   const fairDk = mkt ? mkt.fair : p.fairOver; // best estimate of the true chance at DraftKings' line
   const inj = injByKey.get(`${p.league}|${key}`);
@@ -303,10 +348,12 @@ const props = dkProps.map((p) => {
     // Live prices move every few minutes, so a live price ESPN hasn't touched in 30+ minutes is likely old.
     // (Pregame prices often sit unchanged for hours and still match DraftKings, so age alone isn't used there.)
     stale: g?.state === 'in' && oddsAgeMin(p.updated) > 30,
-    pp: ppLine != null ? { line: ppLine } : null,
+    pp: ppLine != null ? { line: ppLine, at: pp.at } : null,
+    ppOld: ppStale ? { line: pp.line, at: pp.at, dkThen: dkAtPull } : null,
+    ud: ud ? { line: ud.line } : null,
     line,
     fairOver: round(overProbAtLine(fairDk, p.line, line, p.stat)),
-    injury: inj ? { status: inj.status, note: inj.note } : null,
+    injury: inj ? { status: inj.status, note: inj.note, official: inj.official || null } : null,
     teammatesOut: team ? (outByTeam[`${p.league}|${team.name}`] || []).filter((n) => normName(n) !== key).slice(0, 6) : [],
     hits: hitRates(p.league, p.athleteId, p.stat, line, opp?.abbr),
     seenFirst: first ? { line: first[1], fairOver: first[2] } : null,
@@ -467,6 +514,7 @@ for (const s of sourceLog) {
   if (!cur) families.push({ name: fam, ok: s.ok, status: s.status, count: 1, fails: s.ok ? 0 : 1 });
   else { cur.count++; if (!s.ok) { cur.fails++; cur.status = s.status; } cur.ok = cur.ok || s.ok; }
 }
+if (official) families.push({ name: `Official NBA injury report (${official.at})`, ok: true, status: `${Object.keys(official.players).length} players`, count: 1, fails: 0 });
 families.push({ name: 'PrizePicks lines (The Odds API, once a day)', ok: ppLines.length > 0, status: ppLines.length ? `${ppLines.length} lines` : 'none pulled yet today', count: 1, fails: 0 });
 families.push({ name: 'Betting splits rows read', ok: splits.rows.length > 0, status: String(splits.rows.length), count: 1, fails: 0 });
 
@@ -504,6 +552,7 @@ console.log('Other-book sample:', props.filter((p) => p.market).slice(0, 3).map(
 console.log(`Odds screen: ${odds.screen.length} game markets, ${odds.propScreen.length} prop markets | +EV ${scanned.evs.length} | arbs ${scanned.arbs.length} | board pulls/day ${odds.plan.perDay} | board at ${JSON.stringify(boardAt)}`);
 console.log('Top +EV:', odds.evs.slice(0, 5).map((e) => `${e.game} ${e.player || ''} ${e.market} ${e.point ?? ''} ${e.side} ${e.book} ${e.price} fair ${e.fairOdds} EV ${(e.ev * 100).toFixed(1)}% (${e.fairSrc})`).join(' | '));
 console.log('Arbs:', odds.arbs.slice(0, 3).map((a) => `${a.game} ${a.market} ${a.point ?? ''} ${a.a.book} ${a.a.price} / ${a.b.book} ${a.b.price} = ${(a.profit * 100).toFixed(2)}%`).join(' | '));
+console.log(`Over/Under flips corrected: ${flips} | PrizePicks lines set aside as stale: ${props.filter((p) => p.ppOld).length} | Underdog lines: ${udLines.length} | official NBA injury report: ${official ? Object.keys(official.players).length + ' players (' + official.at + ')' : 'not read'}`);
 console.log('Unknown stat names:', JSON.stringify(unknown));
 console.log('Sample players:', props.slice(0, 5).map((p) => `${p.player} (${p.team}, ${p.role})`).join(', '));
 for (const s of families) console.log(`${s.ok ? 'OK  ' : 'FAIL'} ${s.name} (${s.count} calls, ${s.fails} failed) ${s.fails ? s.status : ''}`);

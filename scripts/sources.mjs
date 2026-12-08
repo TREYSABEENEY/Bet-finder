@@ -88,6 +88,31 @@ export async function espnLiveLines(league, gameId) {
   };
 }
 
+// Official NBA injury report (the league's own PDF, updated through the day). Used to double-check ESPN.
+export async function nbaOfficialInjuries() {
+  const idx = await getText('https://official.nba.com/nba-injury-report-2026-27-season/', { name: 'NBA official injury report' });
+  const links = [...String(idx || '').matchAll(/https:\/\/ak-static\.cms\.nba\.com\/referee\/injury\/Injury-Report_[^"']+\.pdf/g)].map((m) => m[0]);
+  if (!links.length) return null;
+  const url = links[links.length - 1];
+  const r = await fetch(url).catch(() => null);
+  if (!r || !r.ok) { sourceLogPush('NBA official injury report PDF', false, r ? r.status : 'network'); return null; }
+  sourceLogPush('NBA official injury report PDF', true, 200);
+  const { inflateSync } = await import('node:zlib');
+  const raw = Buffer.from(await r.arrayBuffer()).toString('latin1');
+  let text = '';
+  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) { try { text += inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1') + '\n'; } catch { /* not compressed text */ } }
+  const words = [...text.matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj|\[([^\]]*)\]\s*TJ/g)]
+    .map((m) => m[1] ?? (m[2].match(/\(((?:\\.|[^\\)])*)\)/g) || []).map((x) => x.slice(1, -1)).join(''))
+    .map((w) => w.replace(/\\(.)/g, '$1'));
+  const flat = words.join(' ').replace(/\s+/g, ' ');
+  const out = {};
+  // "McCollum, CJ Out" / "Jackson Jr., Jaren Questionable"
+  for (const m of flat.matchAll(/([A-Z][A-Za-z'.\-]+(?: (?:Jr\.|Sr\.|II|III|IV))?), ([A-Z][A-Za-z'.\-]+(?: [A-Z][A-Za-z'.\-]+)?) (Out|Questionable|Doubtful|Probable|Available)\b/g)) {
+    out[normName(`${m[2]} ${m[1]}`)] = { status: m[3], name: `${m[2]} ${m[1]}` };
+  }
+  return { url, at: (url.match(/Report_(.+)\.pdf/) || [])[1] || null, players: out };
+}
+
 // Soccer: confirmed starting lineups (ESPN posts them about an hour before kickoff).
 export async function espnLineups(league, gameId) {
   const j = await getJSON(`https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[league].espn}/summary?event=${gameId}`, { name: `ESPN ${league} lineups` });
@@ -188,7 +213,7 @@ export const PP_MARKETS = {
   NHL: [],
 };
 // Other sportsbooks priced in the same request (up to 10 books cost the same as 1). Used as a second opinion on DraftKings.
-export const CONSENSUS_BOOKS = ['fanduel', 'betmgm', 'williamhill_us', 'pinnacle', 'betrivers', 'espnbet', 'draftkings'];
+export const CONSENSUS_BOOKS = ['fanduel', 'betmgm', 'williamhill_us', 'pinnacle', 'betrivers', 'espnbet', 'draftkings', 'underdog'];
 const ODDS_MARKET_STAT = {
   player_points: 'pts', player_rebounds: 'reb', player_assists: 'ast', player_threes: 'threes', player_points_rebounds_assists: 'pra',
   player_pass_yds: 'pass_yds', player_reception_yds: 'rec_yds', player_rush_yds: 'rush_yds', player_receptions: 'rec',
@@ -201,7 +226,7 @@ export async function oddsApiPrizePicks(league, apiKey, maxCredits) {
   const evs = await getJSON(`https://api.the-odds-api.com/v4/sports/${L.odds}/events?apiKey=${encodeURIComponent(apiKey)}`, { name: `The Odds API ${league} events` });
   if (!Array.isArray(evs)) return { lines: [], books: [], spent: 0, remaining: null };
   const soon = evs.filter((e) => new Date(e.commence_time) - Date.now() < 30 * 3600e3 && new Date(e.commence_time) > Date.now());
-  const lines = [], books = [];
+  const lines = [], books = [], udLines = [];
   let spent = 0, remaining = null;
   for (const e of soon) {
     if (spent + markets.length > maxCredits) break;
@@ -213,10 +238,10 @@ export async function oddsApiPrizePicks(league, apiKey, maxCredits) {
     const j = await r.json();
     sourceLogPush(`PrizePicks via The Odds API ${league}`, true, 200);
     for (const b of j.bookmakers || []) for (const m of b.markets || []) {
-      if (b.key === 'prizepicks') {
+      if (b.key === 'prizepicks' || b.key === 'underdog') {
         for (const o of m.outcomes || []) {
           if (o.name !== 'Over') continue;
-          lines.push({ league, player: o.description, key: normName(o.description), stat: ODDS_MARKET_STAT[m.key], line: o.point, home: e.home_team, away: e.away_team });
+          (b.key === 'prizepicks' ? lines : udLines).push({ league, player: o.description, key: normName(o.description), stat: ODDS_MARKET_STAT[m.key], line: o.point, home: e.home_team, away: e.away_team });
         }
         continue;
       }
@@ -229,7 +254,7 @@ export async function oddsApiPrizePicks(league, apiKey, maxCredits) {
       }
     }
   }
-  return { lines, books, spent, remaining };
+  return { lines, books, udLines, spent, remaining };
 }
 
 // ---------------- DraftKings public betting splits ----------------

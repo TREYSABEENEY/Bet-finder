@@ -97,12 +97,15 @@ function units(edge) {
   return 2;
 }
 
+const hm = (t) => t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '?';
 function propTags(p, e) {
   const t = [];
   const line = lineOf(p);
   if (line !== p.dk.line) t.push(`<span class="tag ${Math.abs(line - p.dk.line) >= 1 ? 'good' : 'info'}">Line gap: PrizePicks ${line} vs DraftKings ${p.dk.line}</span>`);
   if (p.stale) t.push(`<span class="tag warn">DraftKings odds here are out of date${p.dk.updated ? ' (last update ' + new Date(p.dk.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')' : ''}. Not ranked; check the app before betting.</span>`);
-  if (p.injury) t.push(`<span class="tag bad">⚠ ${esc(p.injury.status)}${p.injury.note ? ': ' + esc(p.injury.note.slice(0, 60)) : ''}</span>`);
+  if (p.injury) t.push(`<span class="tag bad">⚠ ${esc(p.injury.status)}${p.injury.note ? ': ' + esc(p.injury.note.slice(0, 60)) : ''}${p.injury.official ? ' · Official NBA report: ' + esc(p.injury.official) : ''}</span>`);
+  if (p.ppOld) t.push(`<span class="tag warn">PrizePicks had ${p.ppOld.line} at ${hm(p.ppOld.at)}, but DraftKings moved ${p.ppOld.dkThen} → ${p.dk.line} since. Check the PrizePicks line before you play it.</span>`);
+  if (p.ud) t.push(`<span class="tag info">Underdog line: ${p.ud.line}</span>`);
   if (p.teammatesOut?.length) t.push(`<span class="tag warn" title="${esc(p.teammatesOut.join(', '))}">Teammates out: ${esc(p.teammatesOut.slice(0, 3).join(', '))}${p.teammatesOut.length > 3 ? '…' : ''}</span>`);
   if (p.dk.openLine != null && p.dk.openLine !== p.dk.line) {
     const up = p.dk.line > p.dk.openLine;
@@ -174,7 +177,7 @@ function propCard(p) {
         <div class="name">${esc(p.player)} <span class="small">${esc(p.team || '')}${p.opp ? ' vs ' + esc(p.opp) : ''} · ${esc(p.league)}${liveTxt}</span></div>
         <div class="small">${esc(p.statLabel)} · line <b style="color:var(--text)">${e ? e.line : p.dk.line}</b> <span>(${lineSource(p)})</span></div>
         <div class="small">DraftKings ${p.dk.line}: Over ${odds(p.dk.over)} / Under ${odds(p.dk.under)}${p.dk.updated ? ` · odds changed ${ago(p.dk.updated)}` : ''}</div>
-        <div class="small">${p.pp ? '<span class="green">✓ On the PrizePicks board this morning</span>' : 'PrizePicks board not checked for this stat. Confirm it\'s listed.'} · Seen on DraftKings ${ago(D.updated)}</div>
+        <div class="small">${p.pp ? `<span class="green">✓ On the PrizePicks board${p.pp.at ? ' (checked ' + ago(p.pp.at) + ')' : ''}</span>` : p.ppOld ? '<span class="red">PrizePicks line may have changed</span>' : 'PrizePicks board not checked for this stat. Confirm it\'s listed.'} · Seen on DraftKings ${ago(D.updated)}</div>
       </div>
       <span class="pill ${side === 'Over' ? 'over' : 'under'}">${side === 'Over' ? 'MORE' : 'LESS'}</span>
     </div>
