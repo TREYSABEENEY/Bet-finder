@@ -457,6 +457,7 @@ async function refreshLiveGame(g) {
     if (c?.status?.type) { g.statusText = c.status.type.shortDetail; g.state = c.status.type.state; }
     const pc = (j.pickcenter || []).find((x) => /draft/i.test(x.provider?.name || '')) || (j.pickcenter || [])[0];
     if (pc) g.lines = { ...(g.lines || {}), details: pc.details, total: pc.overUnder, spread: pc.spread, homeML: pc.homeTeamOdds?.moneyLine ?? g.lines?.homeML, awayML: pc.awayTeamOdds?.moneyLine ?? g.lines?.awayML };
+    g.liveAt = Date.now(); // only counts as fresh when ESPN actually answered
   } catch { /* keep the last values */ }
   // Player props
   try {
@@ -485,7 +486,6 @@ async function refreshLiveGame(g) {
       p.stale = false;
     }
   } catch { /* keep the last values */ }
-  g.liveAt = Date.now();
 }
 async function liveTick() {
   if (liveBusy || document.hidden || !D) return;

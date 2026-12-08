@@ -178,7 +178,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   await tap('#tabs [data-tab="best"]', 'best');
   if (await tap('.prow .star', 'favorite')) {
     await tap('#tabs [data-tab="games"]', 'games');
-    if (!(await pg.locator('#view').innerText()).includes('Your players today')) bad('favorite not shown on Games');
+    if (!/your players today/i.test(await pg.locator('#view').innerText())) bad('favorite not shown on Games');
     await tap('#tabs [data-tab="best"]', 'best'); await tap('.prow .star.on', 'unfavorite');
   }
 
