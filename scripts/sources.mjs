@@ -63,6 +63,22 @@ function teamInfo(c = {}) {
   };
 }
 
+// Fresher DraftKings game lines straight from ESPN's odds feed (the scoreboard copy can lag).
+export async function espnLiveLines(league, gameId) {
+  const j = await getJSON(`https://sports.core.api.espn.com/v2/sports/${SPORT_PATH[league]}/events/${gameId}/competitions/${gameId}/odds`,
+    { name: `ESPN ${league} current game lines` });
+  const o = (j?.items || []).find((x) => String(x.provider?.id) === '100');
+  if (!o) return null;
+  return {
+    provider: 'DraftKings',
+    details: o.details,
+    total: o.overUnder ?? null,
+    spread: o.spread ?? null,
+    homeML: parseAmerican(o.homeTeamOdds?.moneyLine),
+    awayML: parseAmerican(o.awayTeamOdds?.moneyLine),
+  };
+}
+
 // ---------------- ESPN: injuries ----------------
 export async function espnInjuries(league) {
   const L = LEAGUES[league];

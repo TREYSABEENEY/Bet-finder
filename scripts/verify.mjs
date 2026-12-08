@@ -50,7 +50,7 @@ for (const lg of ['NBA', 'NHL']) {
   const g = games[0];
   const { props } = await espnDraftKingsProps(lg, [g.id]);
   const evs = await j(`https://api.the-odds-api.com/v4/sports/${SPORT[lg]}/events?apiKey=${KEY}`);
-  const ev = evs?.find((e) => e.home_team === g.home.name);
+  const ev = evs?.find((e) => normName(e.home_team) === normName(g.home.name));
   if (!ev) { out(`${lg}: could not find ${g.away.name} @ ${g.home.name} on The Odds API`); continue; }
   const r = await fetch(`https://api.the-odds-api.com/v4/sports/${SPORT[lg]}/events/${ev.id}/odds?apiKey=${KEY}&markets=${MARKETS[lg].join(',')}&bookmakers=draftkings&oddsFormat=american`);
   creditsLeft = r.headers.get('x-requests-remaining');
@@ -88,13 +88,13 @@ for (const lg of ['NBA', 'NHL']) {
 // ---------- 3. Game lines: ESPN vs The Odds API ----------
 out('\n## 3. Game lines: ESPN (DraftKings) vs The Odds API (DraftKings)');
 {
-  const games = (await espnGames('NBA', new Date(Date.now() - 8 * 3600e3))).filter((g) => g.state === 'pre' && g.lines);
+  const games = (D?.games || []).filter((g) => g.league === 'NBA' && g.state === 'pre' && g.lines);
   const r = await fetch(`https://api.the-odds-api.com/v4/sports/basketball_nba/odds?apiKey=${KEY}&regions=us&markets=h2h,spreads,totals&bookmakers=draftkings&oddsFormat=american`);
   creditsLeft = r.headers.get('x-requests-remaining');
   const arr = (await r.json()) || [];
   let n = 0, spreadSame = 0, totalSame = 0, mlClose = 0;
   for (const g of games) {
-    const e = arr.find((x) => x.home_team === g.home.name);
+    const e = arr.find((x) => normName(x.home_team) === normName(g.home.name));
     const mk = (k) => e?.bookmakers?.[0]?.markets?.find((m) => m.key === k)?.outcomes || [];
     if (!e || !mk('spreads').length) continue;
     n++;

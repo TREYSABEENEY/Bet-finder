@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool } from './lib.mjs';
 import {
-  espnGames, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks,
+  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
 } from './sources.mjs';
 
@@ -60,6 +60,12 @@ for (const lg of leagues) {
   for (const g of [...today, ...wk, ...tmw]) if (!lgGames.find((x) => x.id === g.id)) lgGames.push(g);
   for (const g of yday) { b2b.add(`${lg}|${g.home.abbr}`); b2b.add(`${lg}|${g.away.abbr}`); }
 
+  // Current DraftKings game lines for games not finished (the scoreboard copy can be hours old).
+  await pool(lgGames.filter((g) => g.state !== 'post' && new Date(g.start) - now < 8 * 24 * HOUR), 6, async (g) => {
+    const cur = await espnLiveLines(lg, g.id);
+    if (cur && (cur.homeML != null || cur.spread != null)) g.lines = cur;
+  });
+
   // DraftKings props (via ESPN) for games not finished, starting within ~36 hours.
   const propGames = lgGames.filter((g) => g.state !== 'post' && new Date(g.start) - now < (lg === 'NFL' ? 8 * 24 : 36) * HOUR).map((g) => g.id);
   const dk = await espnDraftKingsProps(lg, propGames);
@@ -83,7 +89,7 @@ for (const lg of leagues) {
     if (lines) {
       state.creditsLeft = (state.creditsLeft ?? 500) - 3;
       for (const g of missing) {
-        const m = lines.find((l) => l.home === g.home.name && l.away === g.away.name);
+        const m = lines.find((l) => normName(l.home) === normName(g.home.name) && normName(l.away) === normName(g.away.name));
         if (m) g.lines = { provider: 'DraftKings (The Odds API)', total: m.total, spread: m.spread, homeML: m.homeML, awayML: m.awayML };
       }
     }
