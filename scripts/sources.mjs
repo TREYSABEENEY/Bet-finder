@@ -6,7 +6,12 @@ export const LEAGUES = {
   NBA: { espn: 'basketball/nba', pp: 7, dk: 42648, odds: 'basketball_nba' },
   NFL: { espn: 'football/nfl', pp: 9, dk: 88808, odds: 'americanfootball_nfl' },
   NHL: { espn: 'hockey/nhl', pp: 8, dk: 42133, odds: 'icehockey_nhl' },
+  // Soccer: game lines (with the draw), lineups and live scores. No PrizePicks feed and no two-sided player props.
+  EPL: { espn: 'soccer/eng.1', odds: 'soccer_epl', soccer: true, name: 'Premier League' },
+  LALIGA: { espn: 'soccer/esp.1', odds: 'soccer_spain_la_liga', soccer: true, name: 'La Liga' },
+  UCL: { espn: 'soccer/uefa.champions', odds: 'soccer_uefa_champs_league', soccer: true, name: 'Champions League' },
 };
+export const isSoccer = (lg) => !!LEAGUES[lg]?.soccer;
 
 const ymd = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
 
@@ -40,6 +45,7 @@ export async function espnGames(league, date) {
             spread: o.spread ?? null,
             homeML: parseAmerican(o.homeTeamOdds?.moneyLine ?? o.moneyline?.home?.close?.odds),
             awayML: parseAmerican(o.awayTeamOdds?.moneyLine ?? o.moneyline?.away?.close?.odds),
+            drawML: parseAmerican(o.drawOdds?.moneyLine ?? o.moneyline?.draw?.close?.odds),
           }
         : null,
     };
@@ -76,7 +82,31 @@ export async function espnLiveLines(league, gameId) {
     spread: o.spread ?? null,
     homeML: parseAmerican(o.homeTeamOdds?.moneyLine),
     awayML: parseAmerican(o.awayTeamOdds?.moneyLine),
+    drawML: parseAmerican(o.drawOdds?.moneyLine),
+    overOdds: parseAmerican(o.overOdds), underOdds: parseAmerican(o.underOdds),
+    homeSpreadOdds: parseAmerican(o.homeTeamOdds?.spreadOdds), awaySpreadOdds: parseAmerican(o.awayTeamOdds?.spreadOdds),
   };
+}
+
+// Soccer: confirmed starting lineups (ESPN posts them about an hour before kickoff).
+export async function espnLineups(league, gameId) {
+  const j = await getJSON(`https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[league].espn}/summary?event=${gameId}`, { name: `ESPN ${league} lineups` });
+  const out = {};
+  for (const r of j?.rosters || []) {
+    const side = r.homeAway || null;
+    const starters = (r.roster || []).filter((a) => a.starter).map((a) => a.athlete?.displayName).filter(Boolean);
+    if (side) out[side] = { starters, bench: (r.roster || []).filter((a) => !a.starter).map((a) => a.athlete?.displayName).filter(Boolean), formation: r.formation || null };
+  }
+  out.confirmed = !!(out.home?.starters?.length >= 11 && out.away?.starters?.length >= 11);
+  return out;
+}
+
+// Soccer: when each team last played (any competition), to flag tired legs and rotation risk.
+export async function espnLastMatch(league, teamId, before) {
+  const j = await getJSON(`https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[league].espn}/teams/${teamId}/schedule?fixture=false`, { name: `ESPN ${league} team schedule` });
+  const past = (j?.events || []).map((e) => ({ date: e.date, comp: e.league?.abbreviation || e.season?.displayName || '' })).filter((e) => new Date(e.date) < new Date(before) - 3 * 3600e3);
+  past.sort((a, b) => new Date(b.date) - new Date(a.date));
+  return past[0] || null;
 }
 
 // ---------------- ESPN: injuries ----------------
@@ -104,7 +134,7 @@ export async function espnInjuries(league) {
 
 // ---------------- DraftKings player props, via ESPN (ESPN shows DraftKings odds, provider 100) ----------------
 // Each prop comes as two items in a row: Over first, then Under (checked against The Odds API on 2026-12-07).
-const SPORT_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl' };
+const SPORT_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl', EPL: 'soccer/leagues/eng.1', LALIGA: 'soccer/leagues/esp.1', UCL: 'soccer/leagues/uefa.champions' };
 // DraftKings prop names -> our stat codes, shared with the app so it can read live props on the phone.
 export const dkTypeMap = {};
 export async function espnDraftKingsProps(league, gameIds) {

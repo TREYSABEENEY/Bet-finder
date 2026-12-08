@@ -37,7 +37,9 @@ async function load() {
   liveTick();
 }
 
-const inLeague = (x) => S.league === 'ALL' || x.league === S.league;
+const SOCCER = new Set(['EPL', 'LALIGA', 'UCL']);
+const LEAGUE_NAME = { EPL: 'Premier League', LALIGA: 'La Liga', UCL: 'Champions League' };
+const inLeague = (x) => S.league === 'ALL' || x.league === S.league || (S.league === 'SOCCER' && SOCCER.has(x.league));
 
 // ---------- Your PrizePicks line overrides and slip (saved on this device) ----------
 let overrides = JSON.parse(localStorage.getItem('bf.pp') || '{}'); // propId -> line
@@ -341,6 +343,7 @@ function lineText(g) {
   if (!g.lines) return '<div class="small">No DraftKings line yet.</div>';
   const mv = g.open && (g.open.spread !== g.lines.spread || g.open.total !== g.lines.total)
     ? ` <span class="amber">(opened ${g.open.spread ?? '–'} / ${g.open.total ?? '–'})</span>` : '';
+  if (SOCCER.has(g.league)) return `<div class="small">3-way: ${esc(g.home.abbr)} ${odds(g.lines.homeML)} · Draw ${odds(g.lines.drawML)} · ${esc(g.away.abbr)} ${odds(g.lines.awayML)} · Goals ${g.lines.total ?? '–'}${g.lines.overOdds != null ? ` (O ${odds(g.lines.overOdds)} / U ${odds(g.lines.underOdds)})` : ''}</div>`;
   return `<div class="small">${esc(g.lines.details || '')} · Total ${g.lines.total ?? '–'} · ML ${esc(g.away.abbr)} ${odds(g.lines.awayML)} / ${esc(g.home.abbr)} ${odds(g.lines.homeML)}${mv}</div>`;
 }
 const when = (g) => new Date(g.start).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
@@ -355,7 +358,7 @@ const bookChip = (b) => `<span class="bk"><i style="background:${BOOK_COLOR[b] |
 const decOdds = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
 let oddsSec = '+EV', oddsKind = 'All', minEv = 1;
 const freshness = (iso) => iso ? `Prices from ${new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} (${ago(iso)})` : 'No prices pulled yet today';
-const betName = (x) => x.kind === 'prop' ? `${x.player} ${x.side} ${x.point} ${x.market}` : x.market === 'Total' ? `${x.game} ${x.side} ${x.point}` : x.market === 'Spread' ? `${teamShort(x.side)} ${x.side === x.sides[0] ? (x.point > 0 ? '+' : '') + x.point : (-x.point > 0 ? '+' : '') + (-x.point)}` : `${teamShort(x.side)} moneyline`;
+const betName = (x) => x.side === 'Draw' ? `${x.game} draw` : x.kind === 'prop' ? `${x.player} ${x.side} ${x.point} ${x.market}` : x.market === 'Total' ? `${x.game} ${x.side} ${x.point}` : x.market === 'Spread' ? `${teamShort(x.side)} ${x.side === x.sides[0] ? (x.point > 0 ? '+' : '') + x.point : (-x.point > 0 ? '+' : '') + (-x.point)}` : `${teamShort(x.side)} moneyline`;
 const teamShort = (name) => { const g = (D.games || []).find((g0) => g0.home.name === name || g0.away.name === name); return g ? (g.home.name === name ? g.home.abbr : g.away.abbr) : name; };
 
 function evCard(x) {
@@ -379,7 +382,7 @@ function arbCard(a) {
   const nameB = a.kind === 'prop' ? `${a.player} Under ${a.point}` : betName({ ...a, side: a.sides[1] });
   return `<div class="evc">
     <div class="evtop"><span class="lgb">${esc(a.league)}</span><span class="small">${esc(a.game)} · ${esc(a.market)}</span><span class="evpct hi">+${(a.profit * 100).toFixed(2)}%</span></div>
-    ${leg(a.a, nameA)}${leg(a.b, nameB)}
+    ${leg(a.a, nameA)}${leg(a.b, nameB)}${a.c ? leg(a.c, 'Draw') : ''}
     <div class="small" style="margin-top:6px">Bet both sides as shown ($${total} total) and you get back about $${(total * (1 + a.profit)).toFixed(2)} whichever side wins. Arbs close fast: confirm both prices first.</div>
   </div>`;
 }
@@ -395,9 +398,9 @@ function screenFor(gameId, label, league) {
   const g = gameById(gameId);
   const A = g ? g.away.abbr : 'Away', H = g ? g.home.abbr : 'Home';
   return `<div class="card screen"><div class="small" style="margin-bottom:6px">${esc(label)} · best price in green</div><div class="scroller"><table>
-    <tr><th>Book</th><th class="num">${A} ML</th><th class="num">${H} ML</th>${sp ? `<th class="num">${A} ${sp.point > 0 ? '+' : ''}${sp.point}</th><th class="num">${H} ${-sp.point > 0 ? '+' : ''}${-sp.point}</th>` : ''}${tot ? `<th class="num">O ${tot.point}</th><th class="num">U ${tot.point}</th>` : ''}</tr>
-    ${books.map((b) => `<tr><td>${bookChip(b)}</td>${cell(ml, b, 'a')}${cell(ml, b, 'b')}${sp ? cell(sp, b, 'a') + cell(sp, b, 'b') : ''}${tot ? cell(tot, b, 'a') + cell(tot, b, 'b') : ''}</tr>`).join('')}
-    ${ml?.fairA != null ? `<tr class="fairrow"><td>Fair (${esc(ml.fairSrc || '')})</td><td class="num">${odds(toAmer(ml.fairA))}</td><td class="num">${odds(toAmer(1 - ml.fairA))}</td>${sp ? `<td class="num">${sp.fairA != null ? odds(toAmer(sp.fairA)) : '–'}</td><td class="num">${sp.fairA != null ? odds(toAmer(1 - sp.fairA)) : '–'}</td>` : ''}${tot ? `<td class="num">${tot.fairA != null ? odds(toAmer(tot.fairA)) : '–'}</td><td class="num">${tot.fairA != null ? odds(toAmer(1 - tot.fairA)) : '–'}</td>` : ''}</tr>` : ''}
+    <tr><th>Book</th><th class="num">${A} ML</th><th class="num">${H} ML</th>${ml?.sides?.length === 3 ? '<th class="num">Draw</th>' : ''}${sp ? `<th class="num">${A} ${sp.point > 0 ? '+' : ''}${sp.point}</th><th class="num">${H} ${-sp.point > 0 ? '+' : ''}${-sp.point}</th>` : ''}${tot ? `<th class="num">O ${tot.point}</th><th class="num">U ${tot.point}</th>` : ''}</tr>
+    ${books.map((b) => `<tr><td>${bookChip(b)}</td>${cell(ml, b, 'a')}${cell(ml, b, 'b')}${ml?.sides?.length === 3 ? cell(ml, b, 'c') : ''}${sp ? cell(sp, b, 'a') + cell(sp, b, 'b') : ''}${tot ? cell(tot, b, 'a') + cell(tot, b, 'b') : ''}</tr>`).join('')}
+    ${ml?.fairA != null ? `<tr class="fairrow"><td>Fair (${esc(ml.fairSrc || '')})</td><td class="num">${odds(toAmer(ml.fairA))}</td><td class="num">${odds(toAmer(ml.fairB ?? 1 - ml.fairA))}</td>${ml.sides?.length === 3 ? `<td class="num">${odds(toAmer(ml.fairC))}</td>` : ''}${sp ? `<td class="num">${sp.fairA != null ? odds(toAmer(sp.fairA)) : '–'}</td><td class="num">${sp.fairA != null ? odds(toAmer(1 - sp.fairA)) : '–'}</td>` : ''}${tot ? `<td class="num">${tot.fairA != null ? odds(toAmer(tot.fairA)) : '–'}</td><td class="num">${tot.fairA != null ? odds(toAmer(1 - tot.fairA)) : '–'}</td>` : ''}</tr>` : ''}
   </table></div></div>`;
 }
 const toAmer = (p) => (p == null || p <= 0 || p >= 1 ? null : p >= 0.5 ? -Math.round((p / (1 - p)) * 100) : Math.round(((1 - p) / p) * 100));
@@ -436,7 +439,7 @@ function viewOdds() {
 }
 
 // =================== Live odds straight from ESPN (DraftKings), on the phone ===================
-const ESPN_PATH = { NBA: 'basketball/nba', NFL: 'football/nfl', NHL: 'hockey/nhl' };
+const ESPN_PATH = { NBA: 'basketball/nba', NFL: 'football/nfl', NHL: 'hockey/nhl', EPL: 'soccer/eng.1', LALIGA: 'soccer/esp.1', UCL: 'soccer/uefa.champions' };
 const CORE_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl' };
 let liveTimer = null, liveBusy = false;
 const impl = (a) => (a == null ? null : a < 0 ? -a / (-a + 100) : 100 / (a + 100));
@@ -456,10 +459,18 @@ async function refreshLiveGame(g) {
     for (const t of c?.competitors || []) { const side = t.homeAway === 'home' ? g.home : g.away; side.score = t.score; }
     if (c?.status?.type) { g.statusText = c.status.type.shortDetail; g.state = c.status.type.state; }
     const pc = (j.pickcenter || []).find((x) => /draft/i.test(x.provider?.name || '')) || (j.pickcenter || [])[0];
-    if (pc) g.lines = { ...(g.lines || {}), details: pc.details, total: pc.overUnder, spread: pc.spread, homeML: pc.homeTeamOdds?.moneyLine ?? g.lines?.homeML, awayML: pc.awayTeamOdds?.moneyLine ?? g.lines?.awayML };
+    if (pc) g.lines = { ...(g.lines || {}), details: pc.details, total: pc.overUnder, spread: pc.spread, homeML: pc.homeTeamOdds?.moneyLine ?? g.lines?.homeML, awayML: pc.awayTeamOdds?.moneyLine ?? g.lines?.awayML, drawML: pc.drawOdds?.moneyLine ?? g.lines?.drawML, overOdds: pc.overOdds ?? g.lines?.overOdds, underOdds: pc.underOdds ?? g.lines?.underOdds };
+    if (SOCCER.has(g.league)) {
+      for (const r of j.rosters || []) {
+        const st = (r.roster || []).filter((a) => a.starter).map((a) => a.athlete?.displayName).filter(Boolean);
+        if (st.length >= 11) { g.lineups ||= {}; g.lineups[r.homeAway] = { starters: st, bench: (r.roster || []).filter((a) => !a.starter).map((a) => a.athlete?.displayName).filter(Boolean), formation: r.formation }; }
+      }
+      if (g.lineups) g.lineups.confirmed = !!(g.lineups.home && g.lineups.away);
+    }
     g.liveAt = Date.now(); // only counts as fresh when ESPN actually answered
   } catch { /* keep the last values */ }
-  // Player props
+  // Player props (not for soccer: DraftKings only has one-sided soccer player prices)
+  if (!CORE_PATH[g.league]) return;
   try {
     const items = [];
     for (let page = 1; page <= 3; page++) {
@@ -514,6 +525,23 @@ function gameCard(g) {
   const cell = (v) => `<div class="ob static"><b>${v}</b></div>`;
   const team = (t, side) => `<div class="tm">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}<div class="tmn"><b>${esc(t.name)}</b><small>${esc(t.record || '')}</small></div>${live ? `<span class="score">${t.score ?? ''}</span>` : ''}</div>
       ${cell(spreadFor(t), '')}${cell(L.total != null ? (side === 'away' ? 'O ' : 'U ') + L.total : '–', '')}${cell(odds(side === 'away' ? L.awayML : L.homeML), '')}`;
+  if (SOCCER.has(g.league)) {
+    const tot = (side) => L.total != null ? `${side === 'away' ? 'O' : 'U'} ${L.total}` : '–';
+    const tm = (t) => `<div class="tm">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}<div class="tmn"><b>${esc(t.name)}</b><small>${esc(t.record || '')}${t.restDays != null ? ` · ${t.restDays}d rest` : ''}</small></div>${live ? `<span class="score">${t.score ?? ''}</span>` : ''}</div>`;
+    const evs = (D.odds?.evs || []).filter((x) => x.gameId === g.id).length;
+    const tired = ['home', 'away'].filter((s0) => g[s0].restDays != null && g[s0].restDays <= 3).map((s0) => g[s0].abbr);
+    return `<a class="ev ${live ? 'livecard' : ''}" href="#game/${encodeURIComponent(g.id)}">
+    <div class="evhead"><span class="lgb">${esc(LEAGUE_NAME[g.league] || g.league)}</span>${live ? `<span class="livepill"><span class="dot"></span>LIVE</span> <span>${esc(g.statusText || '')}</span>` : `<span>${when(g)}</span>`}
+      <span class="evmore">${evs ? `<b>${evs}</b> +EV` : 'Odds'} ›</span></div>
+    <div class="evgrid"><div></div><div class="colh">Win</div><div class="colh">Goals</div><div class="colh"></div>
+      ${tm(g.home)}${cell(odds(L.homeML))}${cell(tot('away'))}<div></div>
+      <div class="tm"><div class="tmn"><b class="small" style="color:var(--dim)">Draw</b></div></div>${cell(odds(L.drawML))}<div></div><div></div>
+      ${tm(g.away)}${cell(odds(L.awayML))}${cell(tot('home'))}<div></div>
+    </div>
+    <div class="evfoot"><span class="small">${g.lineups?.confirmed ? '✓ Lineups confirmed' : new Date(g.start) - Date.now() < 2 * 3600e3 ? 'Lineups not out yet' : 'Lineups about 1 hr before kickoff'}</span>
+      <span class="evtags">${tired.length ? `<span class="tag warn">${esc(tired.join(', '))} short rest</span>` : ''}<span class="tag vio">New sport</span></span></div>
+  </a>`;
+  }
   return `<a class="ev ${live ? 'livecard' : ''}" href="#game/${encodeURIComponent(g.id)}">
     <div class="evhead"><span class="lgb">${esc(g.league)}</span>${live ? `<span class="livepill"><span class="dot"></span>LIVE</span> <span>${esc(g.statusText || '')}</span>` : `<span>${when(g)}</span>`}
       <span class="evmore">${best.length ? `<b>${best.length}</b> best bets` : `${props.filter(available).length} props`} ›</span></div>
@@ -569,6 +597,7 @@ function viewGame(id) {
     ${g.state === 'in' ? `<div class="small" style="margin-top:6px"><span class="dot"></span>${g.liveAt ? `Live DraftKings odds, updated ${Math.max(0, Math.round((Date.now() - g.liveAt) / 1000))}s ago. Refreshes every 15 seconds while this page is open.` : 'Loading live odds…'}</div>` : ''}
   </div>
   ${g.state === 'pre' ? screenFor(g.id, `${g.away.abbr} @ ${g.home.abbr}`, g.league) : ''}`;
+  if (SOCCER.has(g.league)) return h + soccerPage(g);
   h += seg('gsec', [['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['players', 'Players & Props'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], gameSection);
 
   if (gameSection === 'best') {
@@ -627,6 +656,24 @@ function viewGame(id) {
       h += `<h2>${esc(g[side].name)}</h2>` + (list.length ? list.map((i) => `<div class="card"><div class="between"><b>${esc(i.player)}</b><span class="tag ${/out/i.test(i.status) ? 'bad' : 'warn'}">${esc(i.status)}</span></div><div class="small">${esc(i.pos || '')} ${esc(i.note || '')}</div></div>`).join('') : '<div class="small">No injuries listed.</div>');
     }
   }
+  return h;
+}
+
+// Soccer game page: +EV prices for this match, lineups, rest, team form.
+function soccerPage(g) {
+  let h = `<div class="note">Soccer is new in the app, so its picks have no track record yet. Prices for other books come once a day when credits allow; DraftKings' line above updates live. There's no PrizePicks soccer feed, and DraftKings only offers one-sided soccer player prices, so player props aren't ranked.</div>`;
+  const evs = (D.odds?.evs || []).filter((x) => x.gameId === g.id && myBooks().includes(x.book));
+  h += `<h2>+EV bets in this match</h2>` + (evs.map(evCard).join('') || '<div class="small" style="margin:0 2px 10px">None right now (or no multi-book prices pulled for this match yet).</div>');
+  const L = g.lineups;
+  h += '<h2>Lineups</h2>';
+  if (L?.confirmed) {
+    h += `<div class="card"><div class="two">${['home', 'away'].map((s0) => `<div><b>${esc(g[s0].abbr)}</b> <span class="small">${esc(L[s0].formation || '')}</span><div class="small" style="margin-top:4px">${L[s0].starters.map(esc).join('<br>')}</div></div>`).join('')}</div></div>`;
+  } else h += `<div class="small" style="margin:0 2px 10px">Not confirmed yet. Teams post lineups about an hour before kickoff; big names resting changes the price a lot.</div>`;
+  const rest = (t) => (t.restDays == null ? '–' : `${t.restDays} days${t.restDays <= 3 ? ' ⚠' : ''}`);
+  h += `<h2>Team form</h2><div class="card"><table><tr><th></th><th class="num">${esc(g.home.abbr)}</th><th class="num">${esc(g.away.abbr)}</th></tr>
+    <tr><td>Record (W-D-L)</td><td class="num">${esc(g.home.record || '–')}</td><td class="num">${esc(g.away.record || '–')}</td></tr>
+    <tr><td>Rest since last match</td><td class="num">${rest(g.home)}</td><td class="num">${rest(g.away)}</td></tr></table>
+    <div class="small" style="margin-top:6px">⚠ = 3 days or less. Teams on short rest rotate players and tire late, which tends to help unders and the fresher side.</div></div>`;
   return h;
 }
 

@@ -1,5 +1,5 @@
 // Accuracy check: compares what the app shows with independent sources. Run by hand from the Actions tab.
-// Uses about 8 of The Odds API's free credits per run.
+// Uses about 11 of The Odds API's free credits per run.
 import { espnDraftKingsProps, espnGames } from './sources.mjs';
 import { normName, devig } from './lib.mjs';
 
@@ -147,4 +147,29 @@ if (D) {
   const pre = D.games.filter((g) => g.state === 'pre');
   out(`Upcoming games with splits: ${pctMatch(pre.filter((g) => g.splits?.length).length, pre.length)} | by league: ${['NBA', 'NFL', 'NHL'].map((l) => `${l} ${pre.filter((g) => g.league === l && g.splits?.length).length}/${pre.filter((g) => g.league === l).length}`).join(', ')}`);
 }
+// ---------- 6. Soccer: published DraftKings 3-way lines vs The Odds API's DraftKings feed ----------
+out('\n## 6. Soccer lines: app (ESPN DraftKings) vs The Odds API (DraftKings)');
+for (const [lg, sport] of [['EPL', 'soccer_epl'], ['LALIGA', 'soccer_spain_la_liga'], ['UCL', 'soccer_uefa_champs_league']]) {
+  const games = (D?.games || []).filter((g) => g.league === lg && g.state === 'pre' && g.lines && new Date(g.start) - Date.now() < 4 * 86400e3);
+  if (!games.length) { out(`${lg}: no upcoming games with lines`); continue; }
+  const r = await fetch(`https://api.the-odds-api.com/v4/sports/${sport}/odds?apiKey=${KEY}&markets=h2h&bookmakers=draftkings&oddsFormat=american`);
+  creditsLeft = r.headers.get('x-requests-remaining');
+  const arr = r.ok ? await r.json() : [];
+  let n = 0, ok = 0; const diffs = [];
+  for (const g of games) {
+    const e = arr.find((x) => normName(x.home_team).includes(normName(g.home.name).split(' ')[0]) || normName(g.home.name).includes(normName(x.home_team).split(' ')[0]));
+    const o = e?.bookmakers?.[0]?.markets?.[0]?.outcomes;
+    if (!o) continue;
+    n++;
+    const H = o.find((x) => x.name === e.home_team)?.price, A = o.find((x) => x.name === e.away_team)?.price, Dr = o.find((x) => x.name === 'Draw')?.price;
+    const close = (a, b) => a != null && b != null && Math.abs(a - b) <= 15;
+    if (close(H, g.lines.homeML) && close(A, g.lines.awayML) && close(Dr, g.lines.drawML)) ok++;
+    else diffs.push(`${g.away.abbr} @ ${g.home.abbr}: app ${g.lines.homeML}/${g.lines.drawML}/${g.lines.awayML} vs ${H}/${Dr}/${A}`);
+  }
+  out(`${lg}: compared ${n} | home/draw/away all within 15 cents ${pctMatch(ok, n)}`);
+  for (const d of diffs.slice(0, 5)) out('  differs:', d);
+}
+const soc = (D?.games || []).filter((g) => ['EPL', 'LALIGA', 'UCL'].includes(g.league));
+out(`Soccer games published: ${soc.length} | with lines ${soc.filter((g) => g.lines?.homeML != null && g.lines?.drawML != null).length} | rest days known ${soc.filter((g) => g.home.restDays != null).length}`);
+
 out(`\nThe Odds API credits left: ${creditsLeft}`);

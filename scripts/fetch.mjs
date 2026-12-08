@@ -5,7 +5,7 @@ import path from 'node:path';
 import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig } from './lib.mjs';
 import { gameMarkets, propMarkets, scan } from './ev.mjs';
 import {
-  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap,
+  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
 } from './sources.mjs';
 
@@ -38,7 +38,7 @@ const ODDS_KEY = process.env.ODDS_API_KEY || '';
 const MAX_LOGS_PER_RUN = Number(process.env.MAX_LOGS_PER_RUN || 150);
 // The Odds API free plan = 500 credits a month. Daily budget for PrizePicks lines:
 const PP_DAILY_CREDITS = Number(process.env.PP_DAILY_CREDITS || 14);
-const leagues = (process.env.LEAGUES || 'NBA,NFL,NHL').split(',');
+const leagues = (process.env.LEAGUES || 'NBA,NFL,NHL,EPL,LALIGA,UCL').split(',');
 const boardStore = readJSON(path.join(DATA, 'cache', 'board.json'), {}); // { NBA: { at, day, events } }
 // How often we can afford the odds screen: 3 credits per sport per pull, keep 40 in reserve,
 // and leave ~10 a day for the PrizePicks pull. With the free plan this works out to once a day;
@@ -57,7 +57,9 @@ const inGameHours = () => { const h = now.getUTCHours(); return h >= 15 || h < 5
 const games = [], injuries = [], dkProps = [], ppLines = [], bookLines = [], unknown = {};
 const b2b = new Set();
 
+const restCache = readJSON(path.join(DATA, 'cache', 'rest.json'), {}); // "EPL|teamId|day" -> last match
 for (const lg of leagues) {
+  if (isSoccer(lg)) { await soccerLeague(lg); continue; }
   // Rosters: name <-> ESPN id, refreshed once a day.
   const rf = path.join(DATA, 'cache', `roster-${lg}.json`);
   let roster = readJSON(rf, null);
@@ -117,6 +119,7 @@ for (const lg of leagues) {
   // Odds screen (game lines at ~10 books), paced so credits last to the end of the month.
   const active = lgGames.some((g) => g.state !== 'post' && new Date(g.start) - now < 30 * HOUR);
   const plan = boardPlan();
+  // (soccer leagues are handled in soccerLeague() with leftover credits only)
   const lastBoard = boardStore[lg]?.at ? new Date(boardStore[lg].at).getTime() : 0;
   const due = plan.perDay >= 2 ? now - lastBoard >= plan.interval && inGameHours() : boardStore[lg]?.day !== dayKey && now.getUTCHours() >= 18;
   if (ODDS_KEY && active && plan.perDay >= 1 && due) {
@@ -130,6 +133,41 @@ for (const lg of leagues) {
   injuries.push(...inj);
   unknown[lg] = dk.unknownStats;
 }
+async function soccerLeague(lg) {
+  // Soccer plays on weekends and midweek, so look 4 days ahead.
+  const days = [0, 1, 2, 3].map((d) => new Date(gameDay.getTime() + d * 24 * HOUR));
+  const lists = await Promise.all(days.map((d) => espnGames(lg, d)));
+  const lgGames = [];
+  for (const g of lists.flat()) if (!lgGames.find((x) => x.id === g.id)) lgGames.push(g);
+  await pool(lgGames.filter((g) => g.state !== 'post'), 6, async (g) => {
+    const cur = await espnLiveLines(lg, g.id);
+    if (cur && (cur.homeML != null || cur.total != null)) g.lines = { ...(g.lines || {}), ...cur };
+    // Lineups: posted about an hour before kickoff.
+    if (g.state === 'in' || new Date(g.start) - now < 2 * HOUR) g.lineups = await espnLineups(lg, g.id);
+    // Rest: days since each team's last match (any competition), for games in the next 2 days.
+    if (new Date(g.start) - now < 48 * HOUR) {
+      for (const side of ['home', 'away']) {
+        const t = g[side];
+        const k = `${lg}|${t.id}|${dayKey}`;
+        if (!(k in restCache)) restCache[k] = await espnLastMatch(lg, t.id, g.start);
+        const last = restCache[k];
+        t.restDays = last ? Math.floor((new Date(g.start) - new Date(last.date)) / (24 * HOUR)) : null;
+      }
+    }
+  });
+  // Odds screen for soccer only when credits are left over after the main sports' needs.
+  const active = lgGames.some((g) => g.state === 'pre' && new Date(g.start) - now < 30 * HOUR);
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const daysLeft = Math.max(1, (end - now) / (24 * HOUR));
+  const spare = (state.creditsLeft ?? 0) - 40 - daysLeft * 16;
+  if (ODDS_KEY && active && spare >= 3 && boardStore[lg]?.day !== dayKey && now.getUTCHours() >= 9) {
+    const b = await oddsApiBoard(lg, ODDS_KEY);
+    if (b) { boardStore[lg] = { at: t, day: dayKey, events: b.events }; if (b.remaining != null) state.creditsLeft = b.remaining; }
+  }
+  games.push(...lgGames);
+  unknown[lg] = [];
+}
+
 for (const g of games) {
   g.homeB2B = b2b.has(`${g.league}|${g.home.abbr}`);
   g.awayB2B = b2b.has(`${g.league}|${g.away.abbr}`);
@@ -450,6 +488,8 @@ writeJSON(path.join(OUT, 'latest.json'), latest);
 writeJSON(path.join(DATA, 'history.json'), history);
 writeJSON(path.join(DATA, 'picks.json'), picks);
 writeJSON(path.join(DATA, 'cache', 'board.json'), boardStore);
+for (const k of Object.keys(restCache)) if (!k.endsWith(dayKey)) delete restCache[k];
+writeJSON(path.join(DATA, 'cache', 'rest.json'), restCache);
 writeJSON(path.join(DATA, 'state.json'), state);
 writeJSON(path.join(DATA, 'cache', 'prizepicks.json'), ppStore);
 writeJSON(path.join(DATA, 'cache', 'athletes.json'), names);

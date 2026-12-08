@@ -38,9 +38,10 @@ export function gameMarkets(ev) {
   const out = [];
   const books = ev.bookmakers || [];
   const get = (b, key) => b.markets?.find((m) => m.key === key)?.outcomes || [];
-  // Moneyline
-  out.push({ market: 'Moneyline', point: null, sides: [ev.away_team, ev.home_team],
-    rows: books.map((b) => { const o = get(b, 'h2h'); return { book: b.key, a: o.find((x) => x.name === ev.away_team)?.price ?? null, b: o.find((x) => x.name === ev.home_team)?.price ?? null, at: b.last_update }; }) });
+  // Moneyline (soccer has a third outcome: the draw)
+  const hasDraw = books.some((b) => get(b, 'h2h').some((x) => x.name === 'Draw'));
+  out.push({ market: 'Moneyline', point: null, sides: hasDraw ? [ev.away_team, ev.home_team, 'Draw'] : [ev.away_team, ev.home_team],
+    rows: books.map((b) => { const o = get(b, 'h2h'); return { book: b.key, a: o.find((x) => x.name === ev.away_team)?.price ?? null, b: o.find((x) => x.name === ev.home_team)?.price ?? null, c: hasDraw ? o.find((x) => x.name === 'Draw')?.price ?? null : undefined, at: b.last_update }; }) });
   // Spreads and totals: group by point (books can hang different numbers)
   const byPoint = (key, nameA, nameB, label) => {
     const pts = new Map();
@@ -58,11 +59,44 @@ export function gameMarkets(ev) {
   return out;
 }
 
+// Three-way market (soccer moneyline): fair chances for [away, home, draw].
+export function fairThreeWay(rows) {
+  const norm = (r) => { const q = [r.a, r.b, r.c].map((x) => americanToProb(x)); const t = q.reduce((s0, x) => s0 + x, 0); return q.map((x) => x / t); };
+  const full = rows.filter((r) => r.a != null && r.b != null && r.c != null);
+  const sharp = full.find((r) => r.book === SHARP);
+  if (sharp) return { p: norm(sharp), src: 'Pinnacle', n: 1 };
+  if (full.length < 3) return null;
+  const ps = full.map(norm);
+  return { p: [0, 1, 2].map((i) => ps.reduce((s0, x) => s0 + x[i], 0) / ps.length), src: `${full.length}-book average`, n: full.length };
+}
+function scanThreeWay(m, evs, arbs, best, minEv) {
+  const rows = m.rows.filter((r) => r.a != null && r.b != null && r.c != null);
+  if (!rows.length) return;
+  const bettable = rows.filter((r) => r.book !== SHARP);
+  const keys = ['a', 'b', 'c'];
+  const bests = keys.map((k) => bettable.sort((x, y) => decimal(y[k]) - decimal(x[k]))[0]).map((r, i) => r && { book: r.book, price: r[keys[i]] });
+  const fair = fairThreeWay(rows);
+  best.push({ ...pick(m), bestA: bests[0], bestB: bests[1], bestC: bests[2], fairA: r3(fair?.p[0]), fairB: r3(fair?.p[1]), fairC: r3(fair?.p[2]), fairSrc: fair?.src || null, books: rows.length, prices: rows.map((r) => ({ book: r.book, a: r.a, b: r.b, c: r.c })) });
+  if (bests.every(Boolean)) {
+    const inv = bests.reduce((s0, x) => s0 + 1 / decimal(x.price), 0);
+    if (inv < 1 && new Set(bests.map((x) => x.book)).size > 1) {
+      const legs = bests.map((x) => ({ ...x, stake: r3((1 / decimal(x.price)) / inv) }));
+      arbs.push({ ...pick(m), profit: r3(1 / inv - 1), a: legs[0], b: legs[1], c: legs[2] });
+    }
+  }
+  if (!fair) return;
+  for (const r of bettable) keys.forEach((k, i) => {
+    const ev = evOf(fair.p[i], r[k]);
+    if (ev >= minEv && ev < 0.25) evs.push({ ...pick(m), side: m.sides[i], book: r.book, price: r[k], fairP: r3(fair.p[i]), fairOdds: toAmerican(fair.p[i]), ev: r3(ev), kelly: quarterKelly(fair.p[i], r[k]), fairSrc: fair.src, at: r.at || null });
+  });
+}
+
 // Find +EV bets, arbitrage and best prices in a list of markets.
 // Each market: { id, league, game, start, market, point, sides, rows, kind: 'game'|'prop', player? }
 export function scan(markets, { minEv = 0.005 } = {}) {
   const evs = [], arbs = [], best = [];
   for (const m of markets) {
+    if (m.sides.length === 3) { scanThreeWay(m, evs, arbs, best, minEv); continue; }
     const rows = m.rows.filter((r) => r.a != null || r.b != null);
     if (!rows.length) continue;
     // Best price each side (line shopping)
