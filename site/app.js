@@ -536,7 +536,7 @@ const amer = (v) => { if (v == null) return null; if (typeof v === 'number') ret
 async function refreshScoreboard(league, list) {
   const bust = Math.floor(Date.now() / 10000);
   try {
-    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN_PATH[league]}/scoreboard?_=${bust}`);
+    const r = await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/${ESPN_PATH[league]}/scoreboard?_=${bust}`);
     if (!r.ok) return;
     const j = await r.json();
     for (const e of j.events || []) {
@@ -553,7 +553,7 @@ async function refreshLiveGame(g, { props = true } = {}) {
   const bust = Math.floor(Date.now() / 10000);
   // Score, clock and DraftKings game line
   try {
-    const j = await (await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN_PATH[g.league]}/summary?event=${g.id}&_=${bust}`)).json();
+    const j = await (await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/${ESPN_PATH[g.league]}/summary?event=${g.id}&_=${bust}`)).json();
     const c = j.header?.competitions?.[0];
     for (const t of c?.competitors || []) { const side = t.homeAway === 'home' ? g.home : g.away; side.score = t.score; }
     if (c?.status?.type) { g.statusText = c.status.type.shortDetail; g.state = c.status.type.state; }
