@@ -532,7 +532,24 @@ function devigP(o, u) { // same power method as the data job
   const k = (lo + hi) / 2; return a ** k / (a ** k + b ** k);
 }
 const amer = (v) => { if (v == null) return null; if (typeof v === 'number') return v; const t = String(v).trim().toUpperCase(); if (t === 'EVEN' || t === 'EV') return 100; const n = Number(t.replace('+', '')); return Number.isFinite(n) ? n : null; };
-async function refreshLiveGame(g) {
+// Scores and clocks for every live game in a league with ONE request (ESPN pushes back on bursts of requests).
+async function refreshScoreboard(league, list) {
+  const bust = Math.floor(Date.now() / 10000);
+  try {
+    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN_PATH[league]}/scoreboard?_=${bust}`);
+    if (!r.ok) return;
+    const j = await r.json();
+    for (const e of j.events || []) {
+      const g = list.find((x) => x.id === e.id); if (!g) continue;
+      const c = e.competitions?.[0];
+      for (const t of c?.competitors || []) { const side = t.homeAway === 'home' ? g.home : g.away; side.score = t.score; }
+      if (c?.status?.type) { g.statusText = c.status.type.shortDetail; g.state = c.status.type.state; }
+      g.liveAt = Date.now();
+    }
+  } catch { /* keep the last values */ }
+}
+let liveRR = 0;
+async function refreshLiveGame(g, { props = true } = {}) {
   const bust = Math.floor(Date.now() / 10000);
   // Score, clock and DraftKings game line
   try {
@@ -550,9 +567,9 @@ async function refreshLiveGame(g) {
       if (g.lineups) g.lineups.confirmed = !!(g.lineups.home && g.lineups.away);
     }
     g.liveAt = Date.now(); // only counts as fresh when ESPN actually answered
-  } catch { /* keep the last values */ }
+  } catch { await refreshScoreboard(g.league, [g]); /* summary refused: at least keep the score current */ }
   // Player props (not for soccer: DraftKings only has one-sided soccer player prices)
-  if (!CORE_PATH[g.league]) return;
+  if (!props || !CORE_PATH[g.league]) return;
   try {
     const items = [];
     for (let page = 1; page <= 3; page++) {
@@ -587,7 +604,17 @@ async function liveTick() {
     : (S.tab === 'games' ? (D.games || []).filter(inLeague).filter((g) => g.state === 'in') : []);
   if (!targets.length) return;
   liveBusy = true;
-  try { await Promise.all(targets.slice(0, 6).map(refreshLiveGame)); } finally { liveBusy = false; }
+  try {
+    if (r.game) await refreshLiveGame(targets[0]); // the open game: score, line and every prop
+    else {
+      // Games list: one scoreboard call per league for scores, plus one game's live line per tick (taking turns).
+      const byLg = {};
+      for (const g of targets) (byLg[g.league] ||= []).push(g);
+      for (const [lg, list] of Object.entries(byLg)) await refreshScoreboard(lg, list);
+      const g = targets[liveRR++ % targets.length];
+      await refreshLiveGame(g, { props: false });
+    }
+  } finally { liveBusy = false; }
   if (!document.querySelector('dialog[open]') && !document.activeElement?.matches('input')) render();
 }
 liveTimer = setInterval(liveTick, 15000);
