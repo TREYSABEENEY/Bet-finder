@@ -1,6 +1,6 @@
 // +EV, arbitrage and line-shopping math. Pure functions, no network.
 // Fair odds come from the sharpest book we have (Pinnacle), else from the whole market's devigged average.
-import { americanToProb, devig, overProbAtLine } from './lib.mjs';
+import { americanToProb, devig, devigPower, overProbAtLine } from './lib.mjs';
 
 export const BOOK_NAME = {
   draftkings: 'DraftKings', fanduel: 'FanDuel', betmgm: 'BetMGM', williamhill_us: 'Caesars', espnbet: 'theScore',
@@ -14,7 +14,10 @@ const r3 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 1000
 // Two-way market at one point: rows = [{ book, a: price side A, b: price side B }]
 // Returns fair chance of side A, and where it came from.
 export function fairTwoWay(rows) {
-  const sharp = rows.find((r) => r.book === SHARP && r.a != null && r.b != null);
+  // Pinnacle is the fair price only while it's current: if its price is 45+ minutes older than the
+  // newest book's, the market has likely moved and the average of current books is safer.
+  const newest = Math.max(0, ...rows.map((r) => (r.at ? Date.parse(r.at) : 0)));
+  const sharp = rows.find((r) => r.book === SHARP && r.a != null && r.b != null && (!r.at || !newest || newest - Date.parse(r.at) < 45 * 60e3));
   if (sharp) return { pA: devig(sharp.a, sharp.b), src: 'Pinnacle', n: 1 };
   const ok = rows.filter((r) => r.a != null && r.b != null);
   if (ok.length < 3) return null; // too thin to trust a market average
@@ -61,7 +64,7 @@ export function gameMarkets(ev) {
 
 // Three-way market (soccer moneyline): fair chances for [away, home, draw].
 export function fairThreeWay(rows) {
-  const norm = (r) => { const q = [r.a, r.b, r.c].map((x) => americanToProb(x)); const t = q.reduce((s0, x) => s0 + x, 0); return q.map((x) => x / t); };
+  const norm = (r) => devigPower([r.a, r.b, r.c]) || [1 / 3, 1 / 3, 1 / 3]; // power method: draws and longshots carry extra cut
   const full = rows.filter((r) => r.a != null && r.b != null && r.c != null);
   const sharp = full.find((r) => r.book === SHARP);
   if (sharp) return { p: norm(sharp), src: 'Pinnacle', n: 1 };

@@ -372,9 +372,12 @@ function consensus(p, key) {
     if (f != null && Number.isFinite(f)) others.push({ book: BOOK_NAME[b.book] || b.book, line: best.line, fair: round(f) });
   }
   if (!others.length) return null;
-  const avg = others.reduce((s, x) => s + x.fair, 0) / others.length;
+  // Sharper books count more: Pinnacle 2, FanDuel and Caesars 1.5, others 1, DraftKings itself 0.75.
+  const WT = { Pinnacle: 2, FanDuel: 1.5, Caesars: 1.5 };
+  const wsum = others.reduce((s, x) => s + (WT[x.book] || 1), 0);
+  const avg = others.reduce((s, x) => s + x.fair * (WT[x.book] || 1), 0) / wsum;
   const gap = avg - (dkSnap ?? p.fairOver);
-  const w = others.length / (others.length + 1); // DraftKings counts as one book of the group
+  const w = wsum / (wsum + 0.75); // DraftKings' own weight in the blend
   const fair = Math.min(0.97, Math.max(0.03, p.fairOver + gap * w));
   return { books: others, gap: round(gap), fair: round(fair) };
 }
@@ -583,6 +586,14 @@ const record = {
   byLeague: Object.fromEntries(leagues.map((lg) => [lg, summarize(allPicks.filter((k) => k.league === lg))])),
   bySide: { Over: summarize(allPicks.filter((k) => k.side === 'Over')), Under: summarize(allPicks.filter((k) => k.side === 'Under')) },
   byBooks: { checked: summarize(allPicks.filter((k) => k.books > 0)), dkOnly: summarize(allPicks.filter((k) => !k.books)) },
+  // Pick types (sport + stat + PrizePicks/DraftKings line) that keep losing to the closing line over 100+ picks:
+  // the app stops ranking them. Losing to the close over a big sample means the "edge" isn't real.
+  weak: (() => {
+    const g = {};
+    for (const k of allPicks) (g[`${k.league}|${k.stat}|${k.src}`] ||= []).push(k);
+    return Object.entries(g).map(([cat, list]) => ({ cat, s: summarize(list) })).filter((x) => x.s.clvN >= 100 && x.s.clvAvg < 0)
+      .map((x) => ({ cat: x.cat, n: x.s.clvN, clv: x.s.clvAvg, winPct: x.s.winPct }));
+  })(),
   recent: allPicks.filter((k) => k.result && k.result.outcome !== 'void').sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 40)
     .map((k) => ({ player: k.player, league: k.league, stat: k.statLabel, side: k.side, line: k.line, prob: k.prob, close: k.close?.prob ?? null, value: k.result.value, outcome: k.result.outcome, start: k.start })),
 };

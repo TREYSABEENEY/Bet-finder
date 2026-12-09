@@ -127,12 +127,38 @@ export function normInv(p) {
 
 // Fair chance of going OVER `target`, given the book's fair over chance at `bookLine`.
 // Uses a rough spread for the stat (bigger numbers swing more).
+// Move a fair Over chance from the book's line to another line.
+// Small count stats (line 4.5 or less): Poisson, with whole-number pushes removed. Yardage: right-skewed
+// (normal on the square-root scale). Everything else: normal. The research found these shapes fit real results better.
+function poisOver(lam, L) {
+  // P(X > L) given no push: for a whole-number L, a result of exactly L is a push.
+  let pmf = Math.exp(-lam), cdf = 0;
+  const k0 = Math.floor(L);
+  for (let k = 0; k <= k0; k++) { if (k > 0) pmf *= lam / k; cdf += pmf; }
+  const pEq = Number.isInteger(L) ? pmf : 0;
+  const over = 1 - cdf;
+  return over / (1 - pEq);
+}
+function shiftLine(pOver, L, T, stat = '') {
+  if (pOver == null) return null;
+  if (L === T) return pOver;
+  if (!stat.includes('yds') && L <= 4.5 && T <= 6.5 && T >= 0) {
+    let lo = 0.01, hi = 40;
+    for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (poisOver(m, L) < pOver) lo = m; else hi = m; }
+    return poisOver((lo + hi) / 2, T);
+  }
+  if (stat.includes('yds') && L > 0 && T >= 0) {
+    const sd = 0.28 * L + 5;
+    const sdS = sd / (2 * Math.sqrt(L));
+    const mu = Math.sqrt(L) - sdS * normInv(1 - pOver);
+    return 1 - normCdf((Math.sqrt(T) - mu) / sdS);
+  }
+  const sd = Math.max(0.7, 1.25 * Math.sqrt(Math.max(L, 0.5)));
+  const mu = L - sd * normInv(1 - pOver);
+  return 1 - normCdf((T - mu) / sd);
+}
 export function overProbAtLine(pOverAtBook, bookLine, target, code = '') {
-  if (pOverAtBook == null) return null;
-  if (bookLine === target) return pOverAtBook;
-  const sd = code.includes('yds') ? 0.28 * bookLine + 5 : Math.max(0.7, 1.25 * Math.sqrt(Math.max(bookLine, 0.5)));
-  const mu = bookLine - sd * normInv(1 - pOverAtBook);
-  return 1 - normCdf((target - mu) / sd);
+  return shiftLine(pOverAtBook, bookLine, target, code);
 }
 
 // ---------- Stat names ----------
@@ -212,4 +238,16 @@ export function sameGame(g, home, away, start) {
   // covers "Inter Milan" / "Internazionale" without pairing "Atletico Madrid" with "Real Madrid".
   const strong = (x, y) => { const p = normName(x), q = normName(y); return !!p && !!q && (p === q || p.includes(q) || q.includes(p)); };
   return (strong(g.home.name, home) || strong(g.away.name, away)) && !!start && dt <= 30 * 60e3;
+}
+
+// Power devig for any number of outcomes (soccer win/draw/win): find k so the shares raised to k sum to 1.
+export function devigPower(odds) {
+  const q = odds.map((x) => americanToProb(x));
+  if (q.some((x) => x == null)) return null;
+  const sum = (k) => q.reduce((t, x) => t + x ** k, 0);
+  if (sum(1) <= 1) { const t = sum(1); return q.map((x) => x / t); }
+  let lo = 1, hi = 3;
+  for (let i = 0; i < 50; i++) { const k = (lo + hi) / 2; if (sum(k) > 1) lo = k; else hi = k; }
+  const k = (lo + hi) / 2, t = sum(k);
+  return q.map((x) => x ** k / t);
 }

@@ -242,6 +242,11 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     await ctx2.close();
   }
 
+  // ---- research features: strong tags, teasers ----
+  note(`STRONG tags on Best Bets: ${await (async () => { await tap('#tabs [data-tab="best"]', 'best'); return pg.locator('.strong').count(); })()}`);
+  await tap('#tabs [data-tab="odds"]', 'odds');
+  if (await pg.locator('[data-osec="Teasers"]').count()) { await tap('[data-osec="Teasers"]', 'teasers'); await empty('teasers'); note(`teaser legs: ${await pg.locator('#view .card').count()}`); await tap('[data-osec="+EV"]', '+EV'); }
+
   // ---- favorites ----
   await tap('#tabs [data-tab="best"]', 'best');
   if (await pg.locator('[data-bcat="All"]').count()) await tap('[data-bcat="All"]', 'all picks');

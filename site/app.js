@@ -75,20 +75,47 @@ function toggleSlip(id, side) {
 // Same math as the data job: estimate the fair over-chance at a different line.
 function normCdf(x) { const t = 1 / (1 + 0.2316419 * Math.abs(x)); const d = 0.3989423 * Math.exp(-x * x / 2); const q = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - q : q; }
 function normInv(p) { let lo = -8, hi = 8; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (normCdf(m) < p) lo = m; else hi = m; } return (lo + hi) / 2; }
-function overAt(pOver, bookLine, target, stat) {
-  if (pOver == null) return null;
-  if (bookLine === target) return pOver;
-  const sd = stat.includes('yds') ? 0.28 * bookLine + 5 : Math.max(0.7, 1.25 * Math.sqrt(Math.max(bookLine, 0.5)));
-  const mu = bookLine - sd * normInv(1 - pOver);
-  return 1 - normCdf((target - mu) / sd);
+// Move a fair Over chance from the book's line to another line.
+// Small count stats (line 4.5 or less): Poisson, with whole-number pushes removed. Yardage: right-skewed
+// (normal on the square-root scale). Everything else: normal. The research found these shapes fit real results better.
+function poisOver(lam, L) {
+  // P(X > L) given no push: for a whole-number L, a result of exactly L is a push.
+  let pmf = Math.exp(-lam), cdf = 0;
+  const k0 = Math.floor(L);
+  for (let k = 0; k <= k0; k++) { if (k > 0) pmf *= lam / k; cdf += pmf; }
+  const pEq = Number.isInteger(L) ? pmf : 0;
+  const over = 1 - cdf;
+  return over / (1 - pEq);
 }
+function shiftLine(pOver, L, T, stat = '') {
+  if (pOver == null) return null;
+  if (L === T) return pOver;
+  if (!stat.includes('yds') && L <= 4.5 && T <= 6.5 && T >= 0) {
+    let lo = 0.01, hi = 40;
+    for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (poisOver(m, L) < pOver) lo = m; else hi = m; }
+    return poisOver((lo + hi) / 2, T);
+  }
+  if (stat.includes('yds') && L > 0 && T >= 0) {
+    const sd = 0.28 * L + 5;
+    const sdS = sd / (2 * Math.sqrt(L));
+    const mu = Math.sqrt(L) - sdS * normInv(1 - pOver);
+    return 1 - normCdf((Math.sqrt(T) - mu) / sdS);
+  }
+  const sd = Math.max(0.7, 1.25 * Math.sqrt(Math.max(L, 0.5)));
+  const mu = L - sd * normInv(1 - pOver);
+  return 1 - normCdf((T - mu) / sd);
+}
+function overAt(pOver, bookLine, target, stat) { return shiftLine(pOver, bookLine, target, stat || ''); }
 // The line we judge: your typed PrizePicks line, else the pulled PrizePicks line, else DraftKings' line.
 function lineOf(p) { const o = overrides[pid(p)]; return o != null ? o : p.pp ? p.pp.line : p.dk.line; }
 function lineSource(p) { return overrides[pid(p)] != null ? 'your PrizePicks line' : p.pp ? 'PrizePicks line' : 'DraftKings line (PrizePicks is usually the same)'; }
 
 // ---------- Edge math ----------
+// Pick types that have lost to the closing line over 100+ tracked picks (see the data job): not ranked.
+const weakCat = (p) => (D?.record?.weak || []).some((w) => w.cat === `${p.league}|${p.stat}|${p.pp ? 'PrizePicks' : 'DraftKings'}`);
 function edgeOf(p) {
   if (p.stale) return null; // DraftKings price on ESPN is hours old: don't call it an edge
+  if (weakCat(p)) return null;
   const line = lineOf(p);
   const fo = overAt(p.dk?.fairOver, p.dk?.line, line, p.stat);
   if (fo == null) return null;
@@ -118,6 +145,8 @@ function propTags(p, e) {
   const line = lineOf(p);
   if (line !== p.dk.line) t.push(`<span class="tag ${Math.abs(line - p.dk.line) >= 1 ? 'good' : 'info'}">Line gap: PrizePicks ${line} vs DraftKings ${p.dk.line}</span>`);
   if (p.stale) t.push(`<span class="tag warn">DraftKings odds here are out of date${p.dk.updated ? ' (last update ' + new Date(p.dk.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')' : ''}. Not ranked; check the app before betting.</span>`);
+  { const h = holdOf(p); if (h != null && h > 0.08) t.push(`<span class="tag warn">High juice: DraftKings takes ${(h * 100).toFixed(1)}% here (normal is about 6-8%), so this price is less reliable</span>`); }
+  if (isStrong(p)) t.push(`<span class="tag good">STRONG: at least 2 other sportsbooks also put this above ${S.breakeven}%</span>`);
   if (p.injury) t.push(`<span class="tag bad">⚠ ${esc(p.injury.status)}${p.injury.note ? ': ' + esc(p.injury.note.slice(0, 60)) : ''}${p.injury.official ? ' · Official NBA report: ' + esc(p.injury.official) : ''}</span>`);
   if (p.ppOld) t.push(`<span class="tag warn">PrizePicks had ${p.ppOld.line} at ${hm(p.ppOld.at)}, but DraftKings moved ${p.ppOld.dkThen} → ${p.dk.line} since. Check the PrizePicks line before you play it.</span>`);
   if (p.ud) t.push(`<span class="tag info">Underdog line: ${p.ud.line}</span>`);
@@ -406,7 +435,7 @@ function propRow(p, { showGame = false, statFirst = false, why = false } = {}) {
     <div class="pmain">
       <div class="pname">${statFirst ? `${esc(p.statLabel)} ${e ? e.line : p.dk.line}` : esc(p.player)}${p.injury ? ' <span class="red">⚠</span>' : ''}</div>
       <div class="small">${statFirst ? (p.dk.over == null ? 'DK odds not posted yet' : `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}`) : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
-      <div class="small">${edgeBadge(e, p)}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
+      <div class="small">${edgeBadge(e, p)}${isStrong(p) ? ' <span class="tag good strong" style="font-size:10px">STRONG</span>' : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
       ${why && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}
     </div>
     <div class="obtns">${pickBtn(p, 'Over', e)}${pickBtn(p, 'Under', e)}</div>
@@ -418,7 +447,21 @@ const rows = (list, opts) => [...list].sort((x, y) => isFav(y) - isFav(x)).map((
 const available = (p) => { const g = gameById(p.gameId); if (!g || g.state === 'post') return false; if (!p.live && g.state !== 'pre') return false; if (p.goalie && !p.goalie.starter) return false; return !(p.injury && /^out$|doubtful|suspen|injured reserve/i.test(p.injury.status || '')); };
 const ago = (iso) => { if (!iso) return ''; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : `${Math.round(m / 1440)} d ago`; };
 const starters = (list) => (S.bench ? list : list.filter((p) => p.role !== 'bench')).filter(available);
-const byEdge = (list) => list.filter((p) => edgeOf(p)).sort((a, b) => edgeOf(b).edge - edgeOf(a).edge);
+// DraftKings' cut on this prop (over + under implied chances minus 100%).
+const holdOf = (p) => (p.dk?.over == null || p.dk?.under == null ? null : impl(p.dk.over) + impl(p.dk.under) - 1);
+// How much to trust an edge: more books priced = more trust; other books disagreeing or a high cut = less.
+function confOf(p) {
+  const e = edgeOf(p); if (!e) return 0;
+  const bks = p.market?.books || [];
+  const agree = bks.filter((b) => (e.side === 'Over' ? b.fair : 1 - b.fair) >= S.breakeven / 100).length;
+  let c = bks.length ? 1 + 0.05 * Math.min(bks.length, 4) : 0.85;
+  if (bks.length && agree < bks.length / 2) c *= 0.6;
+  const h = holdOf(p); if (h != null && h > 0.08) c *= 0.85;
+  return c;
+}
+const isStrong = (p) => { const e = edgeOf(p); if (!e || e.edge <= 0) return false; return (p.market?.books || []).filter((b) => (e.side === 'Over' ? b.fair : 1 - b.fair) >= S.breakeven / 100).length >= 2; };
+// Ranked by edge times confidence, so a thin edge that several books back beats a bigger one only DraftKings shows.
+const byEdge = (list) => list.filter((p) => edgeOf(p)).map((p) => [p, edgeOf(p).edge * (edgeOf(p).edge > 0 ? confOf(p) : 1)]).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
 const seg = (name, items, cur) => `<div class="chips seg">${items.map(([k, label]) => `<button data-${name}="${esc(k)}" class="${k === cur ? 'on' : ''}">${esc(label)}</button>`).join('')}</div>`;
 
 // Public (share of bets) vs Money (share of dollars) for one market, both sides.
@@ -511,20 +554,66 @@ function screenFor(gameId, label, league) {
   const cell = (m, b, side) => { const v = price(m, b, side); return `<td class="num ${v != null && decOdds(v) === bestOf(m, side) ? 'bestp' : ''}">${v == null ? '–' : odds(v)}</td>`; };
   const g = gameById(gameId);
   const A = g ? g.away.abbr : 'Away', H = g ? g.home.abbr : 'Home';
+  // High cut (over 6% on a game line) means that book's price is a weaker signal and rarely the best bet.
+  const juicy = [];
+  for (const [m, nm] of [[ml, 'moneyline'], [sp, 'spread'], [tot, 'total']]) for (const b of books) {
+    const p = m?.prices?.find((x) => x.book === b); if (!p || p.a == null || p.b == null || (m.sides?.length === 3)) continue;
+    const hld = impl(p.a) + impl(p.b) - 1; if (hld > 0.06) juicy.push(`${BOOKS[b] || b} ${nm} ${(hld * 100).toFixed(1)}%`);
+  }
   return `<div class="card screen"><div class="small" style="margin-bottom:6px">${esc(label)} · best price in green</div><div class="scroller"><table>
     <tr><th>Book</th><th class="num">${A} ML</th><th class="num">${H} ML</th>${ml?.sides?.length === 3 ? '<th class="num">Draw</th>' : ''}${sp ? `<th class="num">${A} ${sp.point > 0 ? '+' : ''}${sp.point}</th><th class="num">${H} ${-sp.point > 0 ? '+' : ''}${-sp.point}</th>` : ''}${tot ? `<th class="num">O ${tot.point}</th><th class="num">U ${tot.point}</th>` : ''}</tr>
     ${books.map((b) => `<tr><td>${bookChip(b)}</td>${cell(ml, b, 'a')}${cell(ml, b, 'b')}${ml?.sides?.length === 3 ? cell(ml, b, 'c') : ''}${sp ? cell(sp, b, 'a') + cell(sp, b, 'b') : ''}${tot ? cell(tot, b, 'a') + cell(tot, b, 'b') : ''}</tr>`).join('')}
     ${ml?.fairA != null ? `<tr class="fairrow"><td>Fair (${esc(ml.fairSrc || '')})</td><td class="num">${odds(toAmer(ml.fairA))}</td><td class="num">${odds(toAmer(ml.fairB ?? 1 - ml.fairA))}</td>${ml.sides?.length === 3 ? `<td class="num">${odds(toAmer(ml.fairC))}</td>` : ''}${sp ? `<td class="num">${sp.fairA != null ? odds(toAmer(sp.fairA)) : '–'}</td><td class="num">${sp.fairA != null ? odds(toAmer(1 - sp.fairA)) : '–'}</td>` : ''}${tot ? `<td class="num">${tot.fairA != null ? odds(toAmer(tot.fairA)) : '–'}</td><td class="num">${tot.fairA != null ? odds(toAmer(1 - tot.fairA)) : '–'}</td>` : ''}</tr>` : ''}
-  </table></div></div>`;
+  </table></div>${juicy.length ? `<div class="small amber" style="margin-top:6px">High juice (over 6%): ${esc(juicy.slice(0, 4).join(', '))}. Prices with a big cut are less reliable.</div>` : ''}</div>`;
 }
 const toAmer = (p) => (p == null || p <= 0 || p >= 1 ? null : p >= 0.5 ? -Math.round((p / (1 - p)) * 100) : Math.round(((1 - p) / p) * 100));
+
+// ---------- NFL key numbers and teasers ----------
+// About 15% of NFL games end by exactly 3 points and 9% by exactly 7, so a half point across 3 or 7 is worth a lot.
+function keyNumberNote(g) {
+  if (g.league !== 'NFL') return '';
+  const ms = (D.odds?.screen || []).filter((m) => m.gameId === g.id && m.market === 'Spread');
+  if (!ms.length) return '';
+  const most = [...ms].sort((a, b) => b.books - a.books)[0];
+  const dk = ms.find((m) => m.prices?.some((x) => x.book === 'draftkings'));
+  if (!dk || dk.point === most.point) return '';
+  const lo = Math.min(Math.abs(dk.point), Math.abs(most.point)), hi = Math.max(Math.abs(dk.point), Math.abs(most.point));
+  const key = [3, 7].find((k) => lo < k && hi > k) ?? [3, 7].find((k) => (lo === k || hi === k) && lo !== hi);
+  if (!key) return '';
+  const team = (pt) => `${g.away.abbr} ${pt > 0 ? '+' : ''}${pt}`;
+  return `<div class="card"><b>Key number ${key}</b><div class="small" style="margin-top:4px">DraftKings has ${team(dk.point)}, most books have ${team(most.point)}. That half point crosses ${key}, one of the most common NFL margins, so the better number is worth more than it looks. Shop it.</div></div>`;
+}
+// Wong teaser legs: 6-point, two-team teasers that move a line through both 3 and 7
+// (favorites -7.5 to -8.5 down to -1.5/-2.5, underdogs +1.5 to +2.5 up to +7.5/+8.5), best when the total is 49 or less.
+function teaserLegs() {
+  const out = [];
+  for (const g of (D.games || []).filter((x) => x.league === 'NFL' && x.state === 'pre' && x.lines?.spread != null)) {
+    const total = g.lines.total;
+    for (const side of ['away', 'home']) {
+      const sp = side === 'home' ? g.lines.spread : -g.lines.spread;
+      const ok = (sp <= -7.5 && sp >= -8.5) || (sp >= 1.5 && sp <= 2.5);
+      if (!ok) continue;
+      out.push({ g, side, team: g[side], sp, to: sp + 6, total, road: side === 'away', good: total != null && total <= 49 });
+    }
+  }
+  return out.sort((a, b) => (b.good - a.good) || (b.road - a.road));
+}
+function viewTeasers() {
+  const legs = teaserLegs();
+  let h = `<div class="note">A 6-point teaser moves each leg's spread 6 points in your favor. It only pays off long-term when the move goes through both 3 and 7 (the most common NFL margins), and when the game total is 49 or lower. Two-team teasers need to be priced -120 or better to be worth it; at worse prices, skip them.</div>`;
+  h += legs.map((l) => `<div class="card"><div class="between"><div><b>${esc(l.team.name)} ${l.sp > 0 ? '+' : ''}${l.sp} → ${l.to > 0 ? '+' : ''}${l.to}</b><div class="small">${esc(l.g.away.abbr)} @ ${esc(l.g.home.abbr)} · ${when(l.g)} · total ${l.total ?? '–'}</div></div><div>${l.good ? '<span class="tag good">Total ≤ 49</span>' : '<span class="tag warn">High total</span>'} ${l.road ? '<span class="tag">Road team</span>' : ''}</div></div></div>`).join('')
+    || '<div class="empty">No teaser legs this week. They show up once NFL lines sit between 1.5 and 2.5 or 7.5 and 8.5.</div>';
+  return h;
+}
 
 function viewOdds() {
   const O = D.odds || {};
   const mine = new Set(myBooks());
   const kindOk = (x) => oddsKind === 'All' || (oddsKind === 'Game lines' ? x.kind === 'game' : x.kind === 'prop');
   const notStarted = (x) => new Date(x.start) > Date.now();
-  let h = seg('osec', [['+EV', '+EV bets'], ['Arbs', 'Arbitrage'], ['Screen', 'Odds screen'], ['Pickem', "Pick'em"]], oddsSec);
+  const hasNfl = (D.games || []).some((g) => g.league === 'NFL' && g.state === 'pre') && (S.league === 'ALL' || S.league === 'NFL');
+  let h = seg('osec', [['+EV', '+EV bets'], ['Arbs', 'Arbitrage'], ['Screen', 'Odds screen'], ['Pickem', "Pick'em"], ...(hasNfl ? [['Teasers', 'NFL teasers']] : [])], oddsSec);
+  if (oddsSec === 'Teasers') return h + viewTeasers();
   const at = Object.entries(O.at || {}).filter(([lg]) => S.league === 'ALL' || lg === S.league).map(([, v]) => v).sort().pop();
   const pAt = Object.entries(O.propsAt || {}).filter(([lg]) => S.league === 'ALL' || lg === S.league).map(([, v]) => v).filter(Boolean).sort().pop();
   const plan = O.plan?.perDay >= 2 ? `about every ${Math.round(O.plan.interval / 60000)} minutes` : 'once a day (free plan)';
@@ -781,7 +870,7 @@ function viewGame(id) {
   </div>
   ${g.state === 'pre' ? screenFor(g.id, `${g.away.abbr} @ ${g.home.abbr}`, g.league) : ''}`;
   if (SOCCER.has(g.league)) return h + soccerPage(g);
-  if (g.state === 'pre') h += factorsCard(g);
+  if (g.state === 'pre') h += keyNumberNote(g) + factorsCard(g);
   h += seg('gsec', [['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['players', 'Players & Props'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], gameSection);
 
   if (gameSection === 'best') {
@@ -921,8 +1010,8 @@ function viewPlayers() {
     const boosts = starters(all).filter((p) => !p.live && (p.without || []).some((w) => w.wo.n >= 3 && w.wo.avg >= w.w.avg * 1.12 && w.wo.avg - w.w.avg >= 1))
       .sort((a, b) => Math.max(...b.without.map((w) => w.wo.avg / (w.w.avg || 1))) - Math.max(...a.without.map((w) => w.wo.avg / (w.w.avg || 1))));
     h += `<h2>Teammate out boosts</h2><div class="small" style="margin:0 2px 6px">A teammate is out today, and this player's numbers go up when he's missing (this season, 3+ games each way). Tap for the split.</div>` + (rows(boosts.slice(0, 25), { showGame: true }) || '<div class="small">None right now.</div>');
-    h += `<h2>Hot streaks</h2><div class="small" style="margin:0 2px 6px">Over this line in 8+ of the last 10.</div>` + (rows(hot.filter((p) => p.hits.l10 >= 0.8).slice(0, 25), { showGame: true }) || '<div class="small">None right now.</div>');
-    h += `<h2>Cold streaks</h2><div class="small" style="margin:0 2px 6px">Under this line in 8+ of the last 10.</div>` + (rows(hot.filter((p) => p.hits.l10 <= 0.2).slice(0, 25), { showGame: true }) || '<div class="small">None right now.</div>');
+    h += `<h2>Hot streaks</h2><div class="small" style="margin:0 2px 6px">Over this line in 8+ of the last 10. Context, not an edge: streaks don't predict much on their own, so go by the fair % on each pick.</div>` + (rows(hot.filter((p) => p.hits.l10 >= 0.8).slice(0, 25), { showGame: true }) || '<div class="small">None right now.</div>');
+    h += `<h2>Cold streaks</h2><div class="small" style="margin:0 2px 6px">Under this line in 8+ of the last 10. Context, not an edge: go by the fair % on each pick.</div>` + (rows(hot.filter((p) => p.hits.l10 <= 0.2).slice(0, 25), { showGame: true }) || '<div class="small">None right now.</div>');
     return h;
   }
   const teamGames = (D.games || []).filter(inLeague).filter((g) => g.state !== 'post' && [g.home, g.away].some((t) => (t.name || '').toLowerCase().includes(q) || (t.abbr || '').toLowerCase() === q));
@@ -969,7 +1058,13 @@ function loadClosing() {
   closingAt = Date.now();
   fetch('data/closing.json?t=' + Date.now()).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { CLOSING = j; if (S.tab === 'log') render(); } }).catch(() => {});
 }
-function devigN(arr) { const q = arr.map((a) => impl(a)); if (q.some((x) => x == null)) return null; const t = q.reduce((a, b) => a + b, 0); return q.map((x) => x / t); }
+function devigN(arr) { // power method, same as the data job
+  const q = arr.map((a) => impl(a)); if (q.some((x) => x == null)) return null;
+  const sum = (k) => q.reduce((t, x) => t + x ** k, 0);
+  if (sum(1) <= 1) { const t = sum(1); return q.map((x) => x / t); }
+  let lo = 1, hi = 3; for (let i = 0; i < 50; i++) { const k = (lo + hi) / 2; if (sum(k) > 1) lo = k; else hi = k; }
+  const k = (lo + hi) / 2, t = sum(k); return q.map((x) => x ** k / t);
+}
 function clvOf(b) {
   let r; try { r = b.ref ? JSON.parse(b.ref) : null; } catch { r = null; }
   if (!r || !CLOSING) return null;
