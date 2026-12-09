@@ -212,7 +212,7 @@ function propCard(p) {
       <div>
         <div class="name">${esc(p.player)} <span class="small">${esc(p.team || '')}${p.opp ? ' vs ' + esc(p.opp) : ''} · ${esc(p.league)}${liveTxt}</span></div>
         <div class="small">${esc(p.statLabel)} · line <b style="color:var(--text)">${e ? e.line : p.dk.line}</b> <span>(${lineSource(p)})</span></div>
-        <div class="small">DraftKings ${p.dk.line}: Over ${odds(p.dk.over)} / Under ${odds(p.dk.under)}${p.dk.updated ? ` · odds changed ${ago(p.dk.updated)}` : ''}</div>
+        <div class="small">${p.dk.over == null ? `DraftKings line ${p.dk.line} · odds not posted yet, so no edge until they are` : `DraftKings ${p.dk.line}: Over ${odds(p.dk.over)} / Under ${odds(p.dk.under)}${p.dk.updated ? ` · odds changed ${ago(p.dk.updated)}` : ''}`}</div>
         <div class="small">${p.pp ? `<span class="green">✓ On the PrizePicks board${p.pp.at ? ' (checked ' + ago(p.pp.at) + ')' : ''}</span>` : p.ppOld ? '<span class="red">PrizePicks line may have changed</span>' : 'PrizePicks board not checked for this stat. Confirm it\'s listed.'} · Seen on DraftKings ${ago(D.updated)}</div>
       </div>
       <span class="pill ${side === 'Over' ? 'over' : 'under'}">${side === 'Over' ? 'MORE' : 'LESS'}</span>
@@ -374,7 +374,7 @@ function propRow(p, { showGame = false, statFirst = false } = {}) {
     ${statFirst ? '' : headshot(p)}
     <div class="pmain">
       <div class="pname">${statFirst ? `${esc(p.statLabel)} ${e ? e.line : p.dk.line}` : esc(p.player)}${p.injury ? ' <span class="red">⚠</span>' : ''}</div>
-      <div class="small">${statFirst ? `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}` : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
+      <div class="small">${statFirst ? (p.dk.over == null ? 'DK odds not posted yet' : `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}`) : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
       <div class="small">${edgeBadge(e, p)}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
     </div>
     <div class="obtns">${pickBtn(p, 'Over', e)}${pickBtn(p, 'Under', e)}</div>

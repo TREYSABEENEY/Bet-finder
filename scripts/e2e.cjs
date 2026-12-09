@@ -46,7 +46,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     for (const p of D.props) {
       if (!ids.has(p.gameId)) noGame++;
       if (p.fairOver != null && (p.fairOver <= 0 || p.fairOver >= 1)) badFair++;
-      if (p.dk && (p.dk.over == null || p.dk.under == null)) badOdds++;
+      if (p.dk && (p.dk.over == null || p.dk.under == null) && new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3) badOdds++; // later games: DK posts lines before prices
     }
     if (noGame) out.issues.push(`${noGame} props point to a game that isn't listed`);
     if (badFair) out.issues.push(`${badFair} props with impossible fair chance`);
@@ -232,7 +232,9 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
 
   // ---- favorites ----
   await tap('#tabs [data-tab="best"]', 'best');
+  if (await pg.locator('[data-bcat="All"]').count()) await tap('[data-bcat="All"]', 'all picks');
   if (await tap('.prow .star', 'favorite')) {
+    note(`starred: ${JSON.stringify(await pg.evaluate(() => [...favs]))}`);
     await tap('#tabs [data-tab="games"]', 'games');
     if (!/your players today/i.test(await pg.locator('#view').innerText())) bad('favorite not shown on Games');
     await tap('#tabs [data-tab="best"]', 'best'); await tap('.prow .star.on', 'unfavorite');

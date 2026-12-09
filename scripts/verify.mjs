@@ -24,7 +24,8 @@ else {
     placeholder: D.props.filter((p) => /^Player \d/.test(p.player)).length,
     finishedGame: D.props.filter((p) => gm.get(p.gameId)?.state === 'post').length,
     noGame: D.props.filter((p) => !gm.get(p.gameId)).length,
-    oddsMissing: D.props.filter((p) => p.dk.over == null || p.dk.under == null).length,
+    // Only games in the next 36 hours: DraftKings posts lines for later games (e.g. Sunday NFL) before it posts prices.
+    oddsMissing: D.props.filter((p) => (p.dk.over == null || p.dk.under == null) && new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3).length,
   };
   const dupKeys = new Set(); let dups = 0;
   for (const p of D.props) { const k = `${p.league}|${p.athleteId}|${p.stat}|${p.gameId}`; if (dupKeys.has(k)) dups++; dupKeys.add(k); }
