@@ -284,6 +284,25 @@ function propCard(p) {
 }
 
 const gameById = (id) => (id ? D?.games?.find((g) => g.id === id) : null);
+// When there are no picks, say why for each sport: no games today, lines up but not priced yet, or nothing posted yet.
+function noPicksMsg() {
+  const out = [];
+  const day = (t) => new Date(t).toLocaleDateString([], { weekday: 'short' }) + ' ' + hm(t);
+  const today = new Date().toDateString();
+  for (const lg of ['NBA', 'NFL', 'NHL', 'EPL', 'LALIGA', 'UCL']) {
+    if (!inLeague({ league: lg })) continue;
+    const gs = (D.games || []).filter((g) => g.league === lg && g.state === 'pre').sort((a, b) => new Date(a.start) - new Date(b.start));
+    if (!gs.length) continue;
+    const name = { EPL: 'Premier League', LALIGA: 'La Liga', UCL: 'Champions League' }[lg] || lg;
+    const ps = (D.props || []).filter((p) => p.league === lg);
+    const priced = ps.filter((p) => p.dk?.over != null);
+    const next = gs[0], isToday = new Date(next.start).toDateString() === today;
+    if (priced.length) continue;
+    if (ps.length) out.push(`<b>${name}:</b> lines are up for ${new Set(ps.map((p) => p.athleteId)).size} players (next game ${day(next.start)}), but DraftKings hasn't added the prices yet. Picks show up as soon as it does.`);
+    else if (!SOCCER.has(lg)) out.push(`<b>${name}:</b> ${isToday ? 'games today' : 'no games today'}, next game ${day(next.start)}. DraftKings hasn't posted player props for it yet. They usually go up the morning of game day.`);
+  }
+  return `<div class="empty">No picks above break-even right now.${out.length ? `<ul class="tiplist" style="text-align:left;margin-top:8px">${out.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}<div class="small">The app checks for new lines every 5 minutes, so props show up here within minutes of being posted.</div></div>`;
+}
 
 // ---------- Game factors: weather and referees (context for the total; not part of the ranking) ----------
 function wxLine(g) {
@@ -763,6 +782,8 @@ async function liveTick() {
   if (!document.querySelector('dialog[open]') && !document.activeElement?.matches('input')) render();
 }
 liveTimer = setInterval(liveTick, 15000);
+// While the app is open, pick up new data (new props, new prices) every few minutes without reopening it.
+setInterval(() => { if (!document.hidden && D?.updated && Date.now() - new Date(D.updated) > 6 * 60e3 && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input')) load(); }, 60e3);
 
 // ---------- Games (home): live games first, then by start time ----------
 function gameCard(g) {
@@ -829,7 +850,7 @@ function viewToday() {
   const yrec = (D.record?.recent || []).filter((k) => new Date(k.start).toLocaleDateString('en-CA') === yd && inLeague(k));
   if (yrec.length) { const w = yrec.filter((k) => k.outcome === 'win').length, l = yrec.filter((k) => k.outcome === 'loss').length; h += `<button class="card rowlink" data-goto="log"><b>Yesterday the app's picks went <span class="${w / Math.max(1, w + l) >= 0.542 ? 'green' : 'red'}">${w}-${l}</span></b><span class="small">Full record in My Bets ›</span></button>`; }
   h += `<div class="between hrow"><h2>Top picks</h2>${best.length > 5 ? more('best', `All ${best.length}`) : ''}</div>`;
-  h += rows(best.slice(0, 5), { showGame: true, why: true }) || '<div class="empty">No picks above break-even yet. Props usually post around 10 AM Pacific on game days.</div>';
+  h += rows(best.slice(0, 5), { showGame: true, why: true }) || noPicksMsg();
   if (tipHtml) h += tipHtml;
   const pending = bets.filter((b) => b.result === 'pending');
   if (pending.length) h += `<button class="card rowlink" data-goto="log"><b>${pending.length} bet${pending.length > 1 ? 's' : ''} pending</b><span class="small">Tap to see them and mark results ›</span></button>`;
@@ -1006,7 +1027,7 @@ function viewBest() {
   let h = `<h2>Overall best bets</h2>` + seg('bcat', cats.map((c) => [c, c === 'All' ? `All (${best.length})` : c === 'Money' ? 'Sharp money' : c === 'Favs' ? '★ Favorites' : c]), bestCat);
   if (bestCat === 'All') {
     h += `<div class="small" style="margin:6px 2px">Every game, ranked by edge vs your ${S.breakeven}% break-even. Tap a pick for details.</div>`;
-    h += rows(best.slice(0, 40), { showGame: true }) || '<div class="empty">No picks above break-even right now. Props usually post in the morning on game days.</div>';
+    h += rows(best.slice(0, 40), { showGame: true }) || noPicksMsg();
   } else if (bestCat === 'Favs') {
     const list = byEdge(all.filter(isFav));
     h += rows(list.slice(0, 60), { showGame: true }) || '<div class="empty">Tap ☆ next to a player to add favorites.</div>';
