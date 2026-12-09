@@ -6,6 +6,7 @@ import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig, sameGame 
 import { gameMarkets, propMarkets, scan } from './ev.mjs';
 import { addWeather, updateRefHistory, addRefs } from './factors.mjs';
 import { buildAlerts, sendAlerts } from './alerts.mjs';
+import { signalsOf, fit as fitLearning, learnFor } from './learn.mjs';
 import {
   espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
@@ -33,6 +34,19 @@ state.oddsApi ||= {}; state.ppPulled ||= {};
 const history = readJSON(path.join(DATA, 'history.json'), {});
 // Every pick the app has shown (edge over the default 54.2% break-even), with its closing price and result.
 const picks = readJSON(path.join(DATA, 'picks.json'), {});
+// Long-term record of graded picks with their signals: what the app learns from (kept 2 years).
+// Also published with the site, so it can be restored if the runner's cache is ever lost.
+const ARCHIVE_F = path.join(DATA, 'learn-archive.json');
+let learnArchive = readJSON(ARCHIVE_F, null);
+if (!learnArchive) {
+  try {
+    const r = await fetch('https://treysabeeney.github.io/Bet-finder/data/learn-archive.json', { signal: AbortSignal.timeout(15000) });
+    learnArchive = r.ok ? await r.json() : {};
+    console.log('Learning archive restored from the live site:', Object.keys(learnArchive).length, 'picks');
+  } catch { learnArchive = {}; }
+}
+const MODEL_F = path.join(DATA, 'cache', 'learn-model.json');
+let learnModel = readJSON(MODEL_F, null);
 const gameOver = (k) => now - new Date(k.start) > (k.league === 'NFL' ? 4.5 : 3.5) * HOUR;
 const ppStore = readJSON(path.join(DATA, 'cache', 'prizepicks.json'), {}); // { NBA: { day, lines } }
 const names = readJSON(path.join(DATA, 'cache', 'athletes.json'), {}); // "NBA|id" -> { name, key, team }
@@ -469,6 +483,16 @@ for (const [k, list] of byPlayer) {
   for (const p of list) { p.role = key ? 'key' : 'bench'; p.importance = Math.round(score * 10) / 10; }
 }
 
+// ---------------- Self-learning: refit once a day from the graded history, then adjust today's chances ----------------
+if (!learnModel || learnModel.day !== dayKey) {
+  learnModel = { ...fitLearning(Object.values(learnArchive), now), day: dayKey };
+  console.log(`Learning refit: ${learnModel.graded} graded picks, active=${learnModel.active}`, JSON.stringify(learnModel.weights), learnModel.check ? JSON.stringify(learnModel.check) : '');
+}
+for (const p of props) {
+  const L = learnFor(learnModel, p, gameById.get(p.gameId), 0.542);
+  if (L) p.learn = L;
+}
+
 // "lebron james jr" -> "Lebron James Jr." (only used when ESPN gave no proper name)
 function properCase(s = '') {
   return s.split(' ').map((w) => (/^(jr|sr)$/.test(w) ? w[0].toUpperCase() + w.slice(1) + '.' : /^(ii|iii|iv)$/.test(w) ? w.toUpperCase() : w.replace(/(^|[-'])([a-z])/g, (m, p, c) => p + c.toUpperCase()))).join(' ');
@@ -545,7 +569,8 @@ for (const p of props) {
     if (prob - BE <= 0) continue;
     if (prob > 0.62 && !p.pp) continue; // lopsided DraftKings line: PrizePicks likely posts a different one (the app doesn't rank these)
     picks[id] = { league: p.league, gameId: p.gameId, athleteId: p.athleteId, player: p.player, team: p.team, opp: p.opp, stat: p.stat, statLabel: p.statLabel,
-      start: g.start, t, line: p.line, src: p.pp ? 'PrizePicks' : 'DraftKings', side, prob: round(prob), books: p.market?.books?.length || 0 };
+      start: g.start, t, line: p.line, src: p.pp ? 'PrizePicks' : 'DraftKings', side, prob: round(prob), books: p.market?.books?.length || 0,
+      sig: signalsOf(p, side, g, BE), adj: p.learn?.[side.toLowerCase()]?.adj ?? 0 };
   }
   const k = picks[id];
   k.close = { t, prob: round(k.side === 'Over' ? closeOver : 1 - closeOver), dkLine: p.dk.line };
@@ -563,6 +588,13 @@ for (const [id, k] of Object.entries(picks)) {
     k.result = { value: null, outcome: 'void' }; // didn't play or no stats: PrizePicks voids these
   }
 }
+for (const [id, k] of Object.entries(picks)) {
+  if (!k.sig || !k.result || !['win', 'loss'].includes(k.result.outcome) || learnArchive[id]) continue;
+  const started = now > new Date(k.start) && k.close?.prob != null && k.close.t !== k.t;
+  learnArchive[id] = { start: k.start, league: k.league, stat: k.stat, side: k.side, src: k.src, p: k.prob, adj: k.adj ?? 0, sig: k.sig,
+    y: k.result.outcome === 'win' ? 1 : 0, clv: started ? round(k.close.prob - k.prob) : null };
+}
+for (const [id, r] of Object.entries(learnArchive)) if (now - new Date(r.start) > 730 * 24 * HOUR) delete learnArchive[id];
 function summarize(list) {
   const done = list.filter((k) => k.result && k.result.outcome !== 'void');
   const w = done.filter((k) => k.result.outcome === 'win').length, l = done.filter((k) => k.result.outcome === 'loss').length;
@@ -636,6 +668,16 @@ const latest = {
   props,
   splits: splits.rows,
   record,
+  learn: (() => {
+    const { day, ...m } = learnModel;
+    const done = Object.values(learnArchive);
+    // Same picks, scored two ways: the plain market chance vs. the chance after learning (only picks made while learning was on).
+    const withAdj = done.filter((r) => r.adj);
+    return { ...m, archived: done.length, adjustedPicks: withAdj.length,
+      adjustedWin: withAdj.length ? round(withAdj.reduce((s, r) => s + r.y, 0) / withAdj.length) : null,
+      adjustedSaid: withAdj.length ? round(withAdj.reduce((s, r) => s + r.p + r.adj, 0) / withAdj.length) : null,
+      propsAdjusted: props.filter((p) => p.learn).length };
+  })(),
   odds,
   dkTypes: dkTypeMap,
   unknownStats: unknown,
@@ -674,6 +716,9 @@ writeJSON(path.join(DATA, 'history.json'), history);
   console.log(`Alerts: ${res.fresh} new, ${res.sent} sent${res.seeded ? ' (first run: remembered, not sent)' : ''}${process.env.NTFY_TOPIC ? '' : ' (alerts off: no NTFY_TOPIC)'}${res.error ? ' error ' + res.error : ''}`);
 }
 writeJSON(path.join(DATA, 'picks.json'), picks);
+writeJSON(ARCHIVE_F, learnArchive);
+writeJSON(path.join(OUT, 'learn-archive.json'), learnArchive);
+writeJSON(MODEL_F, learnModel);
 writeJSON(path.join(DATA, 'cache', 'board.json'), boardStore);
 for (const k of Object.keys(restCache)) if (!k.endsWith(dayKey)) delete restCache[k];
 writeJSON(path.join(DATA, 'cache', 'rest.json'), restCache);

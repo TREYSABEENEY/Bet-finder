@@ -120,15 +120,19 @@ function edgeOf(p) {
   const fo = overAt(p.dk?.fairOver, p.dk?.line, line, p.stat);
   if (fo == null) return null;
   const side = fo >= 0.5 ? 'Over' : 'Under';
-  const prob = side === 'Over' ? fo : 1 - fo;
+  const raw = side === 'Over' ? fo : 1 - fo;
   // A lopsided DraftKings line (over 62%) is rarely the line PrizePicks posts. Don't rank it unless the PrizePicks line is known.
-  if (prob > 0.62 && !p.pp && overrides[pid(p)] == null) return null;
-  return { side, prob, edge: prob - S.breakeven / 100, line };
+  if (raw > 0.62 && !p.pp && overrides[pid(p)] == null) return null;
+  // What the app has learned from its own graded picks (0 until it has enough history).
+  const L = p.learn?.[side.toLowerCase()];
+  const prob = Math.min(0.97, Math.max(0.03, raw + (L?.adj || 0)));
+  return { side, prob, raw, learned: L || null, edge: prob - S.breakeven / 100, line };
 }
 function probFor(p, side) {
   const fo = overAt(p.dk?.fairOver, p.dk?.line, lineOf(p), p.stat);
   if (fo == null) return null;
-  return side === 'Under' ? 1 - fo : fo;
+  const adj = p.learn?.[side.toLowerCase()]?.adj || 0;
+  return Math.min(0.97, Math.max(0.03, (side === 'Under' ? 1 - fo : fo) + adj));
 }
 // Bet size in units (1 unit = 1% of bankroll), capped at 2 units.
 function units(edge) {
@@ -265,7 +269,7 @@ function propCard(p) {
       <div><div class="big ${e.edge > 0 ? 'green' : 'red'}">${pct(e.prob, 1)}</div><div class="small">fair chance</div></div>
       <div><div class="big ${e.edge > 0 ? 'green' : 'red'}">${e.edge > 0 ? '+' : ''}${(e.edge * 100).toFixed(1)}%</div><div class="small">edge vs ${S.breakeven}%</div></div>
       ${u ? `<div><div class="big">${u}u</div><div class="small">≈ $${(u * unit$).toFixed(2)}</div></div>` : ''}
-    </div>` : ''}
+    </div>${e.learned && Math.abs(e.learned.adj) >= 0.002 ? `<div class="small" style="margin-top:4px">Market says ${pct(e.raw, 1)}. Learned from past picks: ${e.learned.adj > 0 ? '+' : ''}${(e.learned.adj * 100).toFixed(1)}%${e.learned.why?.length ? ` (${esc(e.learned.why.join(', '))})` : ''}</div>` : ''}` : ''}
     ${hitGrid(p)}
     ${bars(p)}
     ${splitsBlock(p)}
@@ -422,7 +426,26 @@ function whyLine(p) {
     const ok = p.market.books.filter((b) => (over ? b.fair : 1 - b.fair) >= S.breakeven / 100).length;
     if (ok === p.market.books.length) parts.push(`${ok} other books agree`);
   }
-  return parts.length ? parts.slice(0, 2).join(' · ') : '';
+  if (e.learned && Math.abs(e.learned.adj) >= 0.005) parts.push(`learned ${e.learned.adj > 0 ? '+' : ''}${(e.learned.adj * 100).toFixed(1)}%`);
+  return parts.length ? parts.slice(0, 3).join(' · ') : '';
+}
+// "Getting smarter": what the app has learned from grading its own picks.
+function learnCard() {
+  const L = D.learn; if (!L) return '';
+  const pc = (x) => (x == null ? '–' : (x * 100).toFixed(0) + '%');
+  const need = Math.max(0, L.minGraded - L.graded);
+  const bar = Math.min(100, Math.round((L.graded / L.minGraded) * 100));
+  let h = `<h3>Getting smarter</h3><div class="card learn">`;
+  h += `<div class="small">Every pick the app makes is saved with the reasons behind it, graded after the game, and checked against the closing line. Once a day it re-learns which reasons actually win and adjusts its chances a little. It shrinks small samples toward "no effect", caps each change at 3 points, and switches itself off if the learned chances test worse than the plain market on recent picks.</div>`;
+  h += `<div class="between" style="margin-top:10px"><b>${L.graded} graded picks</b><span class="tag ${L.active ? 'good' : ''}">${L.active ? 'Learning on' : need ? `On at ${L.minGraded}` : 'Paused'}</span></div>`;
+  if (need) h += `<div class="meter2" style="margin-top:6px"><i class="pub" style="width:${bar}%"></i></div><div class="small">${need} more graded picks until it starts adjusting. Until then it shows plain market chances and just keeps score.</div>`;
+  else if (!L.active && L.offReason) h += `<div class="small">Paused: ${esc(L.offReason)}. It keeps learning and re-checks every day.</div>`;
+  if (L.check) h += `<div class="small" style="margin-top:4px">Accuracy test on the newest ${L.check.tested} picks (lower is better): market ${L.check.brierMarket} · learned ${L.check.brierLearned}</div>`;
+  if (L.buckets?.length) h += `<div class="small" style="margin-top:10px"><b style="color:var(--text)">Are the chances honest?</b></div><table><tr><th>App said</th><th class="num">Picks</th><th class="num">Avg said</th><th class="num">Actually hit</th></tr>${L.buckets.map((b) => `<tr><td>${esc(b.range)}</td><td class="num">${b.n}</td><td class="num">${pc(b.said)}</td><td class="num ${b.n >= 30 ? (b.hit >= b.said - 0.02 ? 'green' : 'red') : ''}">${pc(b.hit)}</td></tr>`).join('')}</table>`;
+  const sig = (L.signals || []).filter((s) => s.n >= 10);
+  if (sig.length) h += `<div class="small" style="margin-top:10px"><b style="color:var(--text)">What's working</b> (weight = points it adds or takes off a pick's chance)</div><table><tr><th>Signal</th><th class="num">Picks</th><th class="num">Won</th><th class="num">CLV</th><th class="num">Weight</th></tr>${sig.map((s) => `<tr><td>${esc(s.label)}</td><td class="num">${s.n}</td><td class="num">${pc(s.winPct)}</td><td class="num ${s.clv == null ? '' : s.clv > 0 ? 'green' : 'red'}">${s.clv == null ? '–' : (s.clv > 0 ? '+' : '') + (s.clv * 100).toFixed(1)}</td><td class="num ${s.weight > 0 ? 'green' : s.weight < 0 ? 'red' : ''}">${s.weight == null ? (s.n < L.minSignal ? 'too few' : '0') : (s.weight > 0 ? '+' : '') + (s.weight * 100).toFixed(1)}</td></tr>`).join('')}</table>`;
+  if (L.active && L.propsAdjusted) h += `<div class="small" style="margin-top:6px">${L.propsAdjusted} of today's props have a learned adjustment. Tap a pick to see it.</div>`;
+  return h + '</div>';
 }
 function propRow(p, { showGame = false, statFirst = false, why = false } = {}) {
   const e = edgeOf(p);
@@ -1107,7 +1130,7 @@ function viewLog() {
     <div class="card"><div class="small">Record</div><div class="big">${wins}-${settled.length - wins}</div></div>
     <div class="card"><div class="small">ROI</div><div class="big">${staked ? ((pl / staked) * 100).toFixed(1) + '%' : '–'}</div></div>
     <div class="card"><div class="small">1 unit (1% of $${S.bankroll})</div><div class="big">$${unit.toFixed(2)}</div></div>
-  </div>` + appRecord() + (() => {
+  </div>` + appRecord() + learnCard() + (() => {
     const cl = list.map(clvOf).filter((c) => c && c.v != null);
     if (!cl.length) return '';
     const beat = cl.filter((c) => c.v > 0.001).length, avg = cl.reduce((a, c) => a + c.v, 0) / cl.length;

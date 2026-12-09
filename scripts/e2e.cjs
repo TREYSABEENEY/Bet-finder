@@ -76,7 +76,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     }
     if (theme === 'dark') {
       await tap('#leagueChips [data-lg="SOCCER"]', 'league SOCCER');
-      const subShown = await pg.evaluate(() => !document.querySelector('#soccerChips').hidden);
+      const subShown = await pg.isVisible('#soccerChips');
       if (!subShown) bad('soccer sub-picker did not appear');
       for (const lg of ['EPL', 'UCL', 'LALIGA']) {
         await tap('#soccerChips [data-lg="' + lg + '"]', 'soccer ' + lg);
