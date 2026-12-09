@@ -1160,8 +1160,11 @@ function renderView() {
   slipBar();
   const r = route();
   $$('#tabs button').forEach((b) => b.classList.toggle('on', r.game ? b.dataset.tab === 'games' : b.dataset.tab === S.tab));
-  $$('#leagueChips button').forEach((b) => b.classList.toggle('on', b.dataset.lg === S.league));
+  const soc = S.league === 'SOCCER' || SOCCER.has(S.league);
+  $$('#leagueChips button').forEach((b) => b.classList.toggle('on', b.dataset.lg === S.league || (soc && b.dataset.lg === 'SOCCER')));
+  $$('#soccerChips button').forEach((b) => b.classList.toggle('on', b.dataset.lg === S.league));
   $('#leagueChips').style.display = r.game ? 'none' : '';
+  $('#soccerChips').hidden = !soc || !!r.game;
   document.body.classList.toggle('ingame', !!r.game);
   document.body.classList.toggle('light', S.theme === 'light');
   if (!r.game && S.tab === 'log') { $('#view').innerHTML = viewLog(); return; }
@@ -1189,6 +1192,7 @@ $('#slipSheet').addEventListener('click', (e) => {
 });
 $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.tab = b.dataset.tab; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); });
 $('#leagueChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.league = b.dataset.lg; saveSettings(); render(); });
+$('#soccerChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.league = b.dataset.lg; saveSettings(); render(); });
 $('#view').addEventListener('click', (e) => {
   const pk = e.target.closest('[data-pick]');
   if (pk) { e.preventDefault(); e.stopPropagation(); toggleSlip(pk.dataset.pick, pk.dataset.side); render(); return; }

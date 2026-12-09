@@ -266,3 +266,7 @@ body.light #slipbar .small, body.light #slipbar .slipev { color: #fff; }
 .why { font-size: 12px; color: var(--text); opacity: .85; margin-top: 3px; }
 .why::before { content: "Why: "; color: var(--accent); font-weight: 700; }
 .rowlink { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; color: var(--text); font: inherit; cursor: pointer; }
+
+.subchips { margin-top: 6px; padding-left: 4px; }
+.subchips button { padding: 5px 11px; font-size: 12.5px; min-height: 32px; }
+.subchips button.on { background: var(--accent); border-color: var(--accent); color: #04140c; }

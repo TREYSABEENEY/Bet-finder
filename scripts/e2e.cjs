@@ -74,6 +74,16 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
       const bg = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
       note(`light mode background: ${bg}`);
     }
+    if (theme === 'dark') {
+      await tap('#leagueChips [data-lg="SOCCER"]', 'league SOCCER');
+      const subShown = await pg.evaluate(() => !document.querySelector('#soccerChips').hidden);
+      if (!subShown) bad('soccer sub-picker did not appear');
+      for (const lg of ['EPL', 'UCL', 'LALIGA']) {
+        await tap('#soccerChips [data-lg="' + lg + '"]', 'soccer ' + lg);
+        const ok = await pg.evaluate(() => document.querySelector('#leagueChips [data-lg="SOCCER"]').classList.contains('on'));
+        if (!ok) bad('Soccer chip not highlighted on ' + lg);
+      }
+    }
     for (const lg of ['ALL', 'NBA', 'NFL', 'NHL']) {
       await tap(`#leagueChips [data-lg="${lg}"]`, `league ${lg}`);
       for (const tab of ['games', 'best', 'odds', 'players', 'log']) {

@@ -34,7 +34,7 @@ else {
   const roles = D.props.reduce((a, p) => ((a[`${p.league} ${p.role}`] = (a[`${p.league} ${p.role}`] || 0) + 1), a), {});
   out('Roles:', JSON.stringify(roles));
   // Vig check: DK two-way markets should carry roughly 4-10% hold.
-  const holds = D.props.map((p) => { const a = (o) => (o > 0 ? 100 / (o + 100) : -o / (-o + 100)); return a(p.dk.over) + a(p.dk.under) - 1; });
+  const holds = D.props.filter((p) => p.dk.over != null && p.dk.under != null).map((p) => { const a = (o) => (o > 0 ? 100 / (o + 100) : -o / (-o + 100)); return a(p.dk.over) + a(p.dk.under) - 1; });
   const weird = holds.filter((h) => h < 0 || h > 0.15).length;
   out(`DraftKings hold per prop: median ${(holds.sort((a, b) => a - b)[Math.floor(holds.length / 2)] * 100).toFixed(1)}%, outside 0-15%: ${weird}`);
 }
