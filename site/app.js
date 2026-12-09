@@ -933,11 +933,17 @@ function viewGame(id) {
     ${g.state === 'in' ? `<div class="small" style="margin-top:6px"><span class="dot"></span>${g.liveAt ? `Live DraftKings odds, updated ${Math.max(0, Math.round((Date.now() - g.liveAt) / 1000))}s ago. Refreshes every 15 seconds while this page is open.` : 'Loading live odds…'}</div>` : ''}
   </div>
   ${g.state === 'pre' ? screenFor(g.id, `${g.away.abbr} @ ${g.home.abbr}`, g.league) : ''}`;
-  if (SOCCER.has(g.league)) return h + soccerPage(g);
-  if (g.state === 'pre') h += keyNumberNote(g) + factorsCard(g);
-  h += seg('gsec', [['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['players', 'Players & Props'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], gameSection);
+  const soccer = SOCCER.has(g.league);
+  if (soccer) {
+    // Soccer: match page first, then the same player-prop sections as the other sports.
+    h += soccerPage(g);
+    if (!props.length) return h + `<h2>Player props</h2><div class="small">${g.state === 'pre' ? 'DraftKings player props for this match aren\'t posted yet. They usually go up a day or two before kickoff.' : 'Player props are shown before kickoff only.'}</div>`;
+    h += '<h2>Player props</h2><div class="small" style="margin:0 2px 6px"><span class="tag warn">Estimate</span> DraftKings only prices the Over on soccer props, so chances are estimates.</div>';
+  } else if (g.state === 'pre') h += keyNumberNote(g) + factorsCard(g);
+  const sec = soccer && !['best', 'players'].includes(gameSection) ? 'best' : gameSection;
+  h += seg('gsec', soccer ? [['best', `Best Bets (${best.length})`], ['players', 'Players & Props']] : [['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['players', 'Players & Props'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], sec);
 
-  if (gameSection === 'best') {
+  if (sec === 'best') {
     if (g.state === 'in') {
       const movers = props.filter((p) => available(p) && p.seenFirst?.line != null && p.seenFirst.line !== p.dk.line)
         .sort((a, b) => Math.abs(b.dk.line - b.seenFirst.line) / (b.seenFirst.line || 1) - Math.abs(a.dk.line - a.seenFirst.line) / (a.seenFirst.line || 1));
@@ -954,7 +960,7 @@ function viewGame(id) {
     }
     const pairs = correlated(byEdge(starters(props)).slice(0, 60));
     if (pairs.length) h += '<h3>Correlated pairs</h3>' + pairs.map(pairCard).join('');
-  } else if (gameSection === 'players') {
+  } else if (sec === 'players') {
     for (const side of ['away', 'home']) {
       const t = g[side];
       const mine = props.filter((p) => p.team === t.abbr && available(p));
@@ -973,9 +979,9 @@ function viewGame(id) {
     }
     const unknown = props.filter((p) => p.team !== g.home.abbr && p.team !== g.away.abbr && available(p));
     if (unknown.length) h += '<h2>Other players</h2>' + rows(unknown);
-  } else if (gameSection === 'teams') {
+  } else if (sec === 'teams') {
     h += teamCompare(g);
-  } else if (gameSection === 'money') {
+  } else if (sec === 'money') {
     h += `<div class="note"><b>Public (bets)</b> = share of tickets at DraftKings. <b>Money</b> = share of dollars. When Money is well above Public on a side, bigger (often sharper) bettors are on it.</div>`;
     if (!(g.splits || []).length) h += '<div class="empty">DraftKings hasn\'t posted public and money splits for this game yet. They usually appear a day or two before the game.</div>';
     for (const m of ['Moneyline', 'Spread', 'Total']) {
@@ -987,7 +993,7 @@ function viewGame(id) {
     }
     const sigs = moneySignals(g);
     if (sigs.length) h += '<h3>Signals</h3>' + sigs.sort((a, b) => b.w - a.w).map((f) => signalCard(f, false)).join('');
-  } else if (gameSection === 'injuries') {
+  } else if (sec === 'injuries') {
     for (const side of ['away', 'home']) {
       const list = (D.injuries || []).filter((i) => i.league === g.league && i.team === g[side].name);
       h += `<h2>${esc(g[side].name)}</h2>` + (list.length ? list.map((i) => `<div class="card"><div class="between"><b>${esc(i.player)}</b><span class="tag ${/out/i.test(i.status) ? 'bad' : 'warn'}">${esc(i.status)}</span></div><div class="small">${esc(i.pos || '')} ${esc(i.note || '')}</div></div>`).join('') : '<div class="small">No injuries listed.</div>');

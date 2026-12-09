@@ -272,6 +272,21 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     await tap('#tabs [data-tab="best"]', 'best'); await tap('.prow .star.on', 'unfavorite');
   }
 
+  // ---- soccer match page shows player props, like the other sports ----
+  const socG = await pg.evaluate(() => { const ids = [...new Set(D.props.filter((p) => ['EPL', 'LALIGA', 'UCL'].includes(p.league)).map((p) => p.gameId))]; return ids[0] || null; });
+  if (socG) {
+    await pg.evaluate(() => { S.league = 'ALL'; });
+    await pg.evaluate((id) => { location.hash = '#game/' + id; }, socG);
+    await pg.waitForTimeout(800);
+    const bestRows = await pg.locator('#view .prow').count();
+    await tap('#view [data-gsec="players"]', 'soccer players tab');
+    const players = await pg.locator('#view details.player').count();
+    note(`Soccer match ${socG}: ${bestRows} prop rows on Best Bets, ${players} players on Players & Props`);
+    if (!bestRows && !players) bad('soccer match page shows no player props');
+    await pg.evaluate(() => { location.hash = ''; });
+    await pg.waitForTimeout(400);
+  } else note('no soccer props right now (nothing to check on the match page)');
+
   // ---- live refresh (real ESPN, real browser) ----
   const liveG = await pg.evaluate(() => (D.games.find((g) => g.state === 'in') || {}).id);
   if (liveG) {
