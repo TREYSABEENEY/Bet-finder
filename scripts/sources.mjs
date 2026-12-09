@@ -235,7 +235,9 @@ export async function espnDraftKingsSoccerProps(league, gameIds) {
     for (const [k, rungs] of groups) {
       const [aid, code] = k.split('|');
       const best = rungs.reduce((a, b) => (Math.abs(impl(b.price) - 0.5) < Math.abs(impl(a.price) - 0.5) ? b : a));
-      const fair = Math.max(0.01, Math.min(0.97, impl(best.price) * (1 - ONE_WAY_CUT)));
+      // Long shots and near-locks (e.g. a +5000 goalscorer) aren't useful props and the estimate is weakest there.
+      if (impl(best.price) < 0.12 || impl(best.price) > 0.88) continue;
+      const fair = impl(best.price) * (1 - ONE_WAY_CUT);
       props.push({ league, gameId: String(gid), athleteId: aid, stat: code, line: best.n - 0.5, over: best.price, under: null,
         fairOver: fair, openLine: null, openFairOver: null, updated: best.updated, est: true,
         ladder: rungs.sort((a, b) => a.n - b.n).map((r) => ({ n: r.n, odds: r.price })) });
