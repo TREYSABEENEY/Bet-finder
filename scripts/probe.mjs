@@ -1,18 +1,28 @@
-// Diagnostic: why are NBA props missing? Checks ESPN's odds providers and prop endpoints for today's NBA games.
+// Diagnostic: what props does the live app have, and what does Best Bets show?
 const get = async (u) => { try { const r = await fetch(u); return { s: r.status, j: r.ok ? await r.json() : null }; } catch (e) { return { s: 'ERR ' + e.message }; } };
-const sb = await get('https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard');
-const evs = sb.j?.events || [];
-console.log('NBA scoreboard', sb.s, evs.length, 'games', evs.map((e) => e.id + ' ' + e.shortName + ' ' + e.date).join(' | '));
-for (const e of evs.slice(0, 4)) {
-  const base = `https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/${e.id}/competitions/${e.id}/odds`;
-  const o = await get(base);
-  console.log('ODDS', e.shortName, o.s, JSON.stringify((o.j?.items || []).map((i) => [i.provider?.id, i.provider?.name, i.propBets?.$ref ? 'has propBets' : ''])));
-  for (const pid of [...new Set([100, ...(o.j?.items || []).map((i) => i.provider?.id)])]) {
-    const pb = await get(`${base}/${pid}/propBets?limit=5`);
-    console.log('  propBets provider', pid, pb.s, 'count', pb.j?.count, (pb.j?.items || [])[0]?.type?.name || '');
-  }
+for (const day of ['20261209', '20261210']) {
+  const sb = await get(`https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${day}`);
+  console.log('NBA', day, sb.s, (sb.j?.events || []).map((e) => e.shortName + ' ' + e.date + ' ' + e.status?.type?.name).join(' | ') || 'no games');
 }
-// NFL check for comparison (should work).
-const nf = await get('https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard');
-const ne = (nf.j?.events || [])[0];
-if (ne) { const pb = await get(`https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/events/${ne.id}/competitions/${ne.id}/odds/100/propBets?limit=5`); console.log('NFL', ne.shortName, pb.s, pb.j?.count); }
+const d = (await get('https://treysabeeney.github.io/Bet-finder/data/latest.json?t=' + Date.now())).j;
+console.log('updated', d.updated);
+const g = Object.fromEntries(d.games.map((x) => [x.id, x]));
+const by = {};
+for (const p of d.props) {
+  const gm = g[p.gameId]; const k = `${p.league} ${gm?.state} ${gm?.start?.slice(0, 10)}`;
+  by[k] ||= { n: 0, key: 0, edge: 0, oddsNull: 0 }; by[k].n++;
+  if (p.role === 'key') by[k].key++;
+  if (p.dk?.over == null) by[k].oddsNull++;
+  if (p.fairOver != null && Math.max(p.fairOver, 1 - p.fairOver) > 0.542) by[k].edge++;
+}
+console.log('props', JSON.stringify(by));
+const { chromium } = await import('playwright');
+const b = await chromium.launch(); const pg = await (await b.newContext({ viewport: { width: 400, height: 900 } })).newPage();
+await pg.goto('https://treysabeeney.github.io/Bet-finder/'); await pg.waitForTimeout(3000);
+for (const lg of ['ALL', 'NFL', 'NBA']) {
+  await pg.click(`#leagueChips [data-lg="${lg}"]`); await pg.click('#tabs [data-tab="best"]'); await pg.waitForTimeout(500);
+  console.log('BEST', lg, await pg.locator('#view .prow').count(), 'rows |', (await pg.textContent('#view')).slice(0, 200).replace(/\s+/g, ' '));
+  await pg.click('#tabs [data-tab="players"]'); await pg.waitForTimeout(500);
+  console.log('PLAYERS', lg, await pg.locator('#view .prow').count(), 'rows |', (await pg.textContent('#view')).slice(0, 200).replace(/\s+/g, ' '));
+}
+await b.close();
