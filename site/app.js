@@ -22,17 +22,32 @@ let D = null; // the data
 const nameCase = (s = '') => (s === s.toLowerCase() ? s.replace(/(^|[\s\-'])([a-z])/g, (m, p, c) => p + c.toUpperCase()) : s);
 let playerQuery = '';
 
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; if (D) render(); });
+function prepData(j) {
+  for (const p of j.props || []) p.player = nameCase(p.player);
+  return j;
+}
 async function load() {
+  // Open instantly with the last data this phone saw, then swap in fresh data.
+  let shown = false;
+  if (!D && 'caches' in window) {
+    try {
+      const c = await caches.match(new URL('data/latest.json', location.href).href);
+      if (c) { D = prepData(await c.json()); D._cached = true; render(); shown = true; }
+    } catch { /* no saved copy yet */ }
+  }
   try {
     const r = await fetch('data/latest.json?t=' + Date.now());
-    D = await r.json();
-    for (const p of D.props || []) p.player = nameCase(p.player);
+    if (!r.ok) throw new Error(r.status);
+    D = prepData(await r.json());
     const ids = new Set((D.props || []).map(pid));
     const kept = slip.filter((x) => ids.has(slipId(x)));
     if (kept.length !== slip.length) { slip = kept; saveSlip(); }
   } catch {
-    D = null;
+    if (!shown) D = null; else if (D) D._offline = true;
   }
+  if (D) D._cached = false;
   render();
   liveTick();
 }
@@ -227,6 +242,7 @@ function propCard(p) {
     ${splitsBlock(p)}
     <div class="tags">${propTags(p, e)}</div>
     <div class="row" style="margin-top:10px;justify-content:flex-end;flex-wrap:wrap">
+      <button class="mini" data-sharepick="${esc(pid(p))}">Share</button>
       <button class="mini" data-ppline="${esc(pid(p))}">PrizePicks line different?</button>
       <button class="mini" data-pick="${esc(pid(p))}" data-side="${side}">${inSlip ? '✓ In slip' : '+ Slip'}</button>
       <button class="mini" data-log='${esc(JSON.stringify({ league: p.league, kind: p.statLabel, desc: `${p.player} ${side === 'Over' ? 'More' : 'Less'} ${e ? e.line : p.dk.line} ${p.statLabel}`, edge: e ? +(e.edge * 100).toFixed(1) : '', ref: JSON.stringify({ t: 'P', k: `${p.league}|${p.athleteId}|${p.stat}`, stat: p.stat, side, line: e ? e.line : p.dk.line, prob: +(probFor(p, side) ?? 0).toFixed(3) || null, start: gameById(p.gameId)?.start || null }) }))}'>+ My Bets</button>
@@ -364,7 +380,22 @@ function pickBtn(p, side, e) {
   const best = e && e.side === side && e.edge > 0;
   return `<button class="ob ${sel ? 'sel' : ''} ${best ? 'best' : ''}" data-pick="${esc(pid(p))}" data-side="${side}"><small>${side === 'Over' ? 'More' : 'Less'}</small><b>${prob == null ? '–' : pct(prob)}</b></button>`;
 }
-function propRow(p, { showGame = false, statFirst = false } = {}) {
+// One plain-English reason for a pick, from data we already have.
+function whyLine(p) {
+  const e = edgeOf(p); if (!e) return '';
+  const over = e.side === 'Over', parts = [];
+  const vals = p.hits?.last10 || [];
+  if (vals.length >= 5) { const k = vals.filter((v) => (over ? v > e.line : v < e.line)).length; if (k / vals.length >= 0.6) parts.push(`${over ? 'over' : 'under'} in ${k} of last ${vals.length}`); }
+  if (p.dk.openLine != null && p.dk.openLine !== p.dk.line && (p.dk.line > p.dk.openLine) === over) parts.push(`DK line moved ${p.dk.openLine} → ${p.dk.line}`);
+  const v = p.hits; if (v?.vsOppN >= 3) { const k = over ? v.vsOppHit : v.vsOppN - v.vsOppHit; if (k / v.vsOppN >= 0.67) parts.push(`${k}/${v.vsOppN} vs ${p.opp}`); }
+  const w = (p.without || []).find((x) => x.wo.n >= 3 && (over ? x.wo.avg > x.w.avg * 1.1 : x.wo.avg < x.w.avg * 0.9)); if (w) parts.push(`${w.name} out (avg ${w.wo.avg} without him)`);
+  if (p.market?.books?.length >= 2) {
+    const ok = p.market.books.filter((b) => (over ? b.fair : 1 - b.fair) >= S.breakeven / 100).length;
+    if (ok === p.market.books.length) parts.push(`${ok} other books agree`);
+  }
+  return parts.length ? parts.slice(0, 2).join(' · ') : '';
+}
+function propRow(p, { showGame = false, statFirst = false, why = false } = {}) {
   const e = edgeOf(p);
   const id = pid(p);
   const open = openProps.has(id);
@@ -376,6 +407,7 @@ function propRow(p, { showGame = false, statFirst = false } = {}) {
       <div class="pname">${statFirst ? `${esc(p.statLabel)} ${e ? e.line : p.dk.line}` : esc(p.player)}${p.injury ? ' <span class="red">⚠</span>' : ''}</div>
       <div class="small">${statFirst ? (p.dk.over == null ? 'DK odds not posted yet' : `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}`) : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
       <div class="small">${edgeBadge(e, p)}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
+      ${why && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}
     </div>
     <div class="obtns">${pickBtn(p, 'Over', e)}${pickBtn(p, 'Under', e)}</div>
     ${statFirst ? '' : starBtn(p)}
@@ -677,10 +709,17 @@ function viewToday() {
   const R = D.record?.all;
   const more = (goto, label) => `<button class="seeall" data-goto="${goto}">${label} ›</button>`;
   let h = '';
-  if (!S.tipDone) h += `<div class="card tip"><b>How to use it</b><ul class="small tiplist"><li><span class="green">Green %</span> = better than PrizePicks' break-even. Top picks are ranked by edge.</li><li>Tap <b>More</b> or <b>Less</b> to add a pick to your slip. The slip shows your chance to cash.</li><li>Tap a name for hit rates, matchups and injuries. Always confirm the line before you bet.</li></ul><button class="mini" data-tipdone="1">Got it</button></div>`;
+  const tipHtml = S.tipDone ? '' : `<div class="card tip"><b>How to use it</b><ul class="small tiplist"><li><span class="green">Green %</span> = better than PrizePicks' break-even. Top picks are ranked by edge.</li><li>Tap <b>More</b> or <b>Less</b> to add a pick to your slip. The slip shows your chance to cash.</li><li>Tap a name for hit rates, matchups and injuries. Always confirm the line before you bet.</li></ul><button class="mini" data-tipdone="1">Got it</button></div>`;
   h += `<div class="today"><div class="tstat"><b>${games.length}</b><span>games</span></div><div class="tstat"><b class="${best.length ? 'green' : ''}">${best.length}</b><span>edge picks</span></div><div class="tstat"><b class="${evs.length ? 'green' : ''}">${evs.length}</b><span>+EV bets</span></div>${R?.picks ? `<div class="tstat" title="${R.wins}-${R.losses} since tracking began"><b class="${R.winPct >= (D.record.breakeven || 0.542) ? 'green' : 'red'}">${pct(R.winPct)}</b><span>app win rate</span></div>` : ''}</div>`;
+  // Yesterday's results (the app's own graded picks)
+  const yd = new Date(Date.now() - 86400e3).toLocaleDateString('en-CA');
+  const yrec = (D.record?.recent || []).filter((k) => new Date(k.start).toLocaleDateString('en-CA') === yd && inLeague(k));
+  if (yrec.length) { const w = yrec.filter((k) => k.outcome === 'win').length, l = yrec.filter((k) => k.outcome === 'loss').length; h += `<button class="card rowlink" data-goto="log"><b>Yesterday the app's picks went <span class="${w / Math.max(1, w + l) >= 0.542 ? 'green' : 'red'}">${w}-${l}</span></b><span class="small">Full record in My Bets ›</span></button>`; }
   h += `<div class="between hrow"><h2>Top picks</h2>${best.length > 5 ? more('best', `All ${best.length}`) : ''}</div>`;
-  h += rows(best.slice(0, 5), { showGame: true }) || '<div class="empty">No picks above break-even yet. Props usually post in the morning on game days.</div>';
+  h += rows(best.slice(0, 5), { showGame: true, why: true }) || '<div class="empty">No picks above break-even yet. Props usually post around 10 AM Pacific on game days.</div>';
+  if (tipHtml) h += tipHtml;
+  const pending = bets.filter((b) => b.result === 'pending');
+  if (pending.length) h += `<button class="card rowlink" data-goto="log"><b>${pending.length} bet${pending.length > 1 ? 's' : ''} pending</b><span class="small">Tap to see them and mark results ›</span></button>`;
   if (evs.length) {
     h += `<div class="between hrow"><h2>Best bets at your sportsbooks</h2>${evs.length > 3 ? more('odds:+EV', `All ${evs.length}`) : ''}</div>`;
     h += evs.slice(0, 3).map(evCard).join('');
@@ -691,6 +730,10 @@ function viewToday() {
   if (moves.length) {
     h += `<div class="between hrow"><h2>Big line moves today</h2></div><div class="small" style="margin:-4px 2px 6px">DraftKings moved these since this morning. Money is coming in on one side.</div>` + rows(moves.slice(0, 3), { showGame: true });
   }
+  // Add to Home Screen hint: once, only in a browser tab (never inside the installed app).
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (!standalone && !S.a2hsDone && (ios || deferredInstall)) h += `<div class="card tip"><b>Put Bet Finder on your home screen</b><div class="small" style="margin:4px 0 8px">${ios ? 'In Safari, tap the Share button, then “Add to Home Screen”. It opens like an app and loads faster.' : 'Install it so it opens like an app and loads faster.'}</div>${!ios && deferredInstall ? '<button class="mini" data-install="1">Install</button> ' : ''}<button class="mini" data-a2hsdone="1">Not now</button></div>`;
   h += `<div style="text-align:center;margin:10px 0 4px"><button class="mini" data-share="1">Share Bet Finder with a friend</button></div>`;
   return h;
 }
@@ -1029,6 +1072,7 @@ function renderView() {
   if (!r.game && S.tab === 'log') { $('#view').innerHTML = viewLog(); return; }
   if (!D) { $('#view').innerHTML = '<div class="empty">Couldn\'t load data. Check back after the next update.</div>'; $('#updated').textContent = 'No data'; return; }
   const ago = Math.round((Date.now() - new Date(D.updated)) / 60000);
+  if (D._cached || D._offline) { $('#updated').textContent = `${D._offline ? 'Offline · showing' : 'Updating… showing'} data from ${new Date(D.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; } else
   $('#updated').textContent = `Updated ${ago < 1 ? 'just now' : ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' hr ago'} · ${new Date(D.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   if (r.game) { $('#view').innerHTML = viewGame(r.game); return; }
   const v = { games: viewGames, best: viewBest, odds: viewOdds, players: viewPlayers }[S.tab] || viewGames;
@@ -1058,7 +1102,10 @@ $('#view').addEventListener('click', (e) => {
   const qb = e.target.closest('[data-q]'); if (qb) { playerQuery = qb.dataset.q; render(); return; }
   const gs = e.target.closest('[data-gsec]'); if (gs) { gameSection = gs.dataset.gsec; render(); return; }
   const go = e.target.closest('[data-goto]'); if (go) { const [tab, sub] = go.dataset.goto.split(':'); S.tab = tab; if (tab === 'odds' && sub) oddsSec = sub; if (tab === 'best' && sub) bestCat = sub; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); return; }
+  const sp = e.target.closest('[data-sharepick]'); if (sp) { const p = (D.props || []).find((q) => pid(q) === sp.dataset.sharepick); const pe = p && edgeOf(p); if (p && pe) { const txt = `${p.player} ${pe.side === 'Over' ? 'More' : 'Less'} ${pe.line} ${p.statLabel} (${p.team || ''}${p.opp ? ' vs ' + p.opp : ''}): ${pct(pe.prob)} fair chance, ${pe.edge >= 0 ? '+' : ''}${(pe.edge * 100).toFixed(1)}% edge${whyLine(p) ? '. ' + whyLine(p) : ''}.`; const url = location.origin + location.pathname; if (navigator.share) navigator.share({ title: 'Bet Finder pick', text: txt, url }).catch(() => {}); else navigator.clipboard?.writeText(txt + ' ' + url).then(() => alertSoft('Pick copied')); } return; }
   const sh = e.target.closest('[data-share]'); if (sh) { const url = location.origin + location.pathname; if (navigator.share) navigator.share({ title: 'Bet Finder', text: 'Daily PrizePicks and sportsbook edges', url }).catch(() => {}); else navigator.clipboard?.writeText(url).then(() => alertSoft('Link copied')); return; }
+  const a2 = e.target.closest('[data-a2hsdone]'); if (a2) { S.a2hsDone = 1; saveSettings(); render(); return; }
+  const ins = e.target.closest('[data-install]'); if (ins && deferredInstall) { deferredInstall.prompt(); deferredInstall.userChoice.finally(() => { deferredInstall = null; S.a2hsDone = 1; saveSettings(); render(); }); return; }
   const tip = e.target.closest('[data-tipdone]'); if (tip) { S.tipDone = 1; saveSettings(); render(); return; }
   const bc = e.target.closest('[data-bcat]'); if (bc) { bestCat = bc.dataset.bcat; render(); return; }
   const os = e.target.closest('[data-osec]'); if (os) { oddsSec = os.dataset.osec; render(); return; }

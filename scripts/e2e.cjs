@@ -230,6 +230,18 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   if (await pg.locator('[data-tipdone]').count()) { await tap('[data-tipdone]', 'tip got it'); if (await pg.locator('[data-tipdone]').count()) bad('how-to card did not close'); }
   if (await pg.locator('.seeall').count()) { await tap('.seeall', 'see all'); note('see-all link works'); await tap('#tabs [data-tab="games"]', 'games'); }
 
+  // ---- why lines, share a pick, instant open ----
+  await tap('#tabs [data-tab="games"]', 'games');
+  note(`why lines on home: ${await pg.locator('.why').count()}`);
+  {
+    const ctx2 = await b.newContext({ ...devices['iPhone 13'] }); const p2 = await ctx2.newPage();
+    await p2.goto(URL); await p2.waitForTimeout(2500); // first visit saves data
+    await p2.reload(); const t0 = Date.now();
+    await p2.waitForSelector('.prow, .gcard, .empty', { timeout: 8000 }).catch(() => {});
+    note(`second open: content after ${Date.now() - t0} ms`);
+    await ctx2.close();
+  }
+
   // ---- favorites ----
   await tap('#tabs [data-tab="best"]', 'best');
   if (await pg.locator('[data-bcat="All"]').count()) await tap('[data-bcat="All"]', 'all picks');

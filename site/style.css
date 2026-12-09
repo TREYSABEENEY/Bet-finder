@@ -262,3 +262,7 @@ body.light #slipbar .small, body.light #slipbar .slipev { color: #fff; }
 .hrow h2 { margin-bottom: 6px; }
 .seeall { background: none; border: 0; color: var(--accent); font-weight: 700; font-size: 14px; padding: 4px 2px; cursor: pointer; }
 .tip { border-color: var(--accent); }
+
+.why { font-size: 12px; color: var(--text); opacity: .85; margin-top: 3px; }
+.why::before { content: "Why: "; color: var(--accent); font-weight: 700; }
+.rowlink { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; color: var(--text); font: inherit; cursor: pointer; }
