@@ -1,19 +1,11 @@
-const O = 'https://treysabeeney.github.io';
-const UAs = {
-  headless: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) HeadlessChrome/140.0.0.0 Mobile Safari/604.1',
-  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
-  none: undefined,
-};
-const urls = ['https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?_=5', 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?_=5', 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=401937079&_=5'];
-for (const [k, ua] of Object.entries(UAs)) for (const u of urls) {
-  const h = { Origin: O, Referer: O + '/Bet-finder/' }; if (ua) h['User-Agent'] = ua;
-  try { const r = await fetch(u, { headers: h }); console.log(k, r.status, 'ACAO=', r.headers.get('access-control-allow-origin'), r.headers.get('server'), u.split('/apis')[0].slice(8), u.split('?')[0].split('/').pop()); } catch (e) { console.log(k, 'ERR', e.message); }
+const d = await (await fetch('https://treysabeeney.github.io/Bet-finder/data/latest.json?t=' + Date.now())).json();
+const miss = d.props.filter((p) => p.dk?.over == null || p.dk?.under == null);
+const by = {}; for (const p of miss) by[p.league + ' ' + p.stat] = (by[p.league + ' ' + p.stat] || 0) + 1;
+console.log('missing', miss.length, 'of', d.props.length, JSON.stringify(by));
+console.log('sample', JSON.stringify(miss.slice(0, 2).map((p) => ({ player: p.player, stat: p.stat, gameId: p.gameId, dk: p.dk, line: p.line }))));
+const g = d.games.find((x) => x.id === miss[0]?.gameId); console.log('game', g?.league, g?.away.abbr, '@', g?.home.abbr, g?.start, g?.state);
+if (miss[0]) {
+  const path = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl' }[miss[0].league];
+  const pb = await (await fetch(`https://sports.core.api.espn.com/v2/sports/${path}/events/${miss[0].gameId}/competitions/${miss[0].gameId}/odds/100/propBets?limit=6`)).json();
+  for (const it of (pb.items || []).slice(0, 4)) { const { competition, athlete, provider, ...rest } = it; console.log('ITEM', JSON.stringify(rest).slice(0, 700)); }
 }
-// Real headless browser from this runner
-const { chromium } = await import('playwright').catch(() => ({}));
-if (chromium) {
-  const b = await chromium.launch(); const pg = await b.newPage();
-  await pg.goto('https://treysabeeney.github.io/Bet-finder/');
-  for (const u of urls) console.log('browser', await pg.evaluate(async (x) => { try { const r = await fetch(x); return r.status; } catch (e) { return 'ERR ' + e.message; } }, u), u.split('?')[0].split('/').pop());
-  await b.close();
-} else console.log('no playwright here');
