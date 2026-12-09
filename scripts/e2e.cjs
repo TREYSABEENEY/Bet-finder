@@ -233,7 +233,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   // ---- favorites ----
   await tap('#tabs [data-tab="best"]', 'best');
   if (await pg.locator('[data-bcat="All"]').count()) await tap('[data-bcat="All"]', 'all picks');
-  if (await tap('.prow .star', 'favorite')) {
+  if (await tap('.prow .star:not(.on)', 'favorite')) {
     note(`starred: ${JSON.stringify(await pg.evaluate(() => [...favs]))}`);
     await tap('#tabs [data-tab="games"]', 'games');
     if (!/your players today/i.test(await pg.locator('#view').innerText())) bad('favorite not shown on Games');
