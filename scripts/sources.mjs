@@ -6,7 +6,12 @@ export const LEAGUES = {
   NBA: { espn: 'basketball/nba', pp: 7, dk: 42648, odds: 'basketball_nba' },
   NFL: { espn: 'football/nfl', pp: 9, dk: 88808, odds: 'americanfootball_nfl' },
   NHL: { espn: 'hockey/nhl', pp: 8, dk: 42133, odds: 'icehockey_nhl' },
+  // Soccer: game lines (with the draw), lineups and live scores. No PrizePicks feed and no two-sided player props.
+  EPL: { espn: 'soccer/eng.1', odds: 'soccer_epl', soccer: true, name: 'Premier League' },
+  LALIGA: { espn: 'soccer/esp.1', odds: 'soccer_spain_la_liga', soccer: true, name: 'La Liga' },
+  UCL: { espn: 'soccer/uefa.champions', odds: 'soccer_uefa_champs_league', soccer: true, name: 'Champions League' },
 };
+export const isSoccer = (lg) => !!LEAGUES[lg]?.soccer;
 
 const ymd = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
 
@@ -29,7 +34,7 @@ export async function espnGames(league, date) {
       statusText: ev.status?.type?.shortDetail,
       home: teamInfo(home),
       away: teamInfo(away),
-      venue: c.venue?.fullName,
+      venue: c.venue?.fullName, city: c.venue?.address ? [c.venue.address.city, c.venue.address.state].filter(Boolean).join(', ') : null,
       indoor: c.venue?.indoor,
       weather: ev.weather ? { text: ev.weather.displayValue, temp: ev.weather.temperature } : null,
       lines: o.provider
@@ -40,6 +45,7 @@ export async function espnGames(league, date) {
             spread: o.spread ?? null,
             homeML: parseAmerican(o.homeTeamOdds?.moneyLine ?? o.moneyline?.home?.close?.odds),
             awayML: parseAmerican(o.awayTeamOdds?.moneyLine ?? o.moneyline?.away?.close?.odds),
+            drawML: parseAmerican(o.drawOdds?.moneyLine ?? o.moneyline?.draw?.close?.odds),
           }
         : null,
     };
@@ -63,6 +69,71 @@ function teamInfo(c = {}) {
   };
 }
 
+// Fresher DraftKings game lines straight from ESPN's odds feed (the scoreboard copy can lag).
+export async function espnLiveLines(league, gameId) {
+  const j = await getJSON(`https://sports.core.api.espn.com/v2/sports/${SPORT_PATH[league]}/events/${gameId}/competitions/${gameId}/odds`,
+    { name: `ESPN ${league} current game lines` });
+  const o = (j?.items || []).find((x) => String(x.provider?.id) === '100');
+  if (!o) return null;
+  return {
+    provider: 'DraftKings',
+    details: o.details,
+    total: o.overUnder ?? null,
+    spread: o.spread ?? null,
+    homeML: parseAmerican(o.homeTeamOdds?.moneyLine),
+    awayML: parseAmerican(o.awayTeamOdds?.moneyLine),
+    drawML: parseAmerican(o.drawOdds?.moneyLine),
+    overOdds: parseAmerican(o.overOdds), underOdds: parseAmerican(o.underOdds),
+    homeSpreadOdds: parseAmerican(o.homeTeamOdds?.spreadOdds), awaySpreadOdds: parseAmerican(o.awayTeamOdds?.spreadOdds),
+  };
+}
+
+// Official NBA injury report (the league's own PDF, updated through the day). Used to double-check ESPN.
+export async function nbaOfficialInjuries() {
+  const idx = await getText('https://official.nba.com/nba-injury-report-2026-27-season/', { name: 'NBA official injury report' });
+  const links = [...String(idx || '').matchAll(/https:\/\/ak-static\.cms\.nba\.com\/referee\/injury\/Injury-Report_[^"']+\.pdf/g)].map((m) => m[0]);
+  if (!links.length) return null;
+  const url = links[links.length - 1];
+  const r = await fetch(url).catch(() => null);
+  if (!r || !r.ok) { sourceLogPush('NBA official injury report PDF', false, r ? r.status : 'network'); return null; }
+  sourceLogPush('NBA official injury report PDF', true, 200);
+  const { inflateSync } = await import('node:zlib');
+  const raw = Buffer.from(await r.arrayBuffer()).toString('latin1');
+  let text = '';
+  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) { try { text += inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1') + '\n'; } catch { /* not compressed text */ } }
+  const words = [...text.matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj|\[([^\]]*)\]\s*TJ/g)]
+    .map((m) => m[1] ?? (m[2].match(/\(((?:\\.|[^\\)])*)\)/g) || []).map((x) => x.slice(1, -1)).join(''))
+    .map((w) => w.replace(/\\(.)/g, '$1'));
+  const flat = words.join(' ').replace(/\s+/g, ' ');
+  const out = {};
+  // "McCollum, CJ Out" / "Jackson Jr., Jaren Questionable"
+  for (const m of flat.matchAll(/([A-Z][A-Za-z'.\-]+(?: (?:Jr\.|Sr\.|II|III|IV))?), ([A-Z][A-Za-z'.\-]+(?: [A-Z][A-Za-z'.\-]+)?) (Out|Questionable|Doubtful|Probable|Available)\b/g)) {
+    out[normName(`${m[2]} ${m[1]}`)] = { status: m[3], name: `${m[2]} ${m[1]}` };
+  }
+  return { url, at: (url.match(/Report_(.+)\.pdf/) || [])[1] || null, players: out };
+}
+
+// Soccer: confirmed starting lineups (ESPN posts them about an hour before kickoff).
+export async function espnLineups(league, gameId) {
+  const j = await getJSON(`https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[league].espn}/summary?event=${gameId}`, { name: `ESPN ${league} lineups` });
+  const out = {};
+  for (const r of j?.rosters || []) {
+    const side = r.homeAway || null;
+    const starters = (r.roster || []).filter((a) => a.starter).map((a) => a.athlete?.displayName).filter(Boolean);
+    if (side) out[side] = { starters, bench: (r.roster || []).filter((a) => !a.starter).map((a) => a.athlete?.displayName).filter(Boolean), formation: r.formation || null };
+  }
+  out.confirmed = !!(out.home?.starters?.length >= 11 && out.away?.starters?.length >= 11);
+  return out;
+}
+
+// Soccer: when each team last played (any competition), to flag tired legs and rotation risk.
+export async function espnLastMatch(league, teamId, before) {
+  const j = await getJSON(`https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[league].espn}/teams/${teamId}/schedule?fixture=false`, { name: `ESPN ${league} team schedule` });
+  const past = (j?.events || []).map((e) => ({ date: e.date, comp: e.league?.abbreviation || e.season?.displayName || '' })).filter((e) => new Date(e.date) < new Date(before) - 3 * 3600e3);
+  past.sort((a, b) => new Date(b.date) - new Date(a.date));
+  return past[0] || null;
+}
+
 // ---------------- ESPN: injuries ----------------
 export async function espnInjuries(league) {
   const L = LEAGUES[league];
@@ -76,6 +147,7 @@ export async function espnInjuries(league) {
         team: team.displayName,
         player: inj.athlete?.displayName,
         key: normName(inj.athlete?.displayName),
+        id: inj.athlete?.id || (JSON.stringify(inj.athlete?.links || []).match(/\/id\/(\d+)/) || [])[1] || null,
         pos: inj.athlete?.position?.abbreviation,
         status: inj.status, // Out, Questionable, Doubtful, Day-To-Day...
         note: inj.shortComment || inj.longComment || '',
@@ -88,7 +160,9 @@ export async function espnInjuries(league) {
 
 // ---------------- DraftKings player props, via ESPN (ESPN shows DraftKings odds, provider 100) ----------------
 // Each prop comes as two items in a row: Over first, then Under (checked against The Odds API on 2026-12-07).
-const SPORT_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl' };
+const SPORT_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl', EPL: 'soccer/leagues/eng.1', LALIGA: 'soccer/leagues/esp.1', UCL: 'soccer/leagues/uefa.champions' };
+// DraftKings prop names -> our stat codes, shared with the app so it can read live props on the phone.
+export const dkTypeMap = {};
 export async function espnDraftKingsProps(league, gameIds) {
   const unknownStats = new Set();
   const props = [];
@@ -113,6 +187,7 @@ export async function espnDraftKingsProps(league, gameIds) {
       i++; // consumed the pair
       const code = statCode(tn.replace(/^total /i, '').replace(/\bplus\b/gi, ' ').replace(/,/g, ' ').replace(/\band\b/gi, ' '), league);
       if (!code) { unknownStats.add(tn); continue; }
+      dkTypeMap[o.type?.name] = code;
       const over = parseAmerican(o.odds?.american?.value), under = parseAmerican(u.odds?.american?.value);
       const overOpen = parseAmerican(o.odds?.american?.open), underOpen = parseAmerican(u.odds?.american?.open);
       props.push({
@@ -138,6 +213,8 @@ export const PP_MARKETS = {
   NFL: ['player_pass_yds', 'player_reception_yds'],
   NHL: [],
 };
+// Other sportsbooks priced in the same request (up to 10 books cost the same as 1). Used as a second opinion on DraftKings.
+export const CONSENSUS_BOOKS = ['fanduel', 'betmgm', 'williamhill_us', 'pinnacle', 'betrivers', 'espnbet', 'draftkings', 'underdog'];
 const ODDS_MARKET_STAT = {
   player_points: 'pts', player_rebounds: 'reb', player_assists: 'ast', player_threes: 'threes', player_points_rebounds_assists: 'pra',
   player_pass_yds: 'pass_yds', player_reception_yds: 'rec_yds', player_rush_yds: 'rush_yds', player_receptions: 'rec',
@@ -145,28 +222,40 @@ const ODDS_MARKET_STAT = {
 };
 export async function oddsApiPrizePicks(league, apiKey, maxCredits) {
   const markets = PP_MARKETS[league] || [];
-  if (!apiKey || !markets.length) return { lines: [], spent: 0, remaining: null };
+  if (!apiKey || !markets.length) return { lines: [], books: [], spent: 0, remaining: null };
   const L = LEAGUES[league];
   const evs = await getJSON(`https://api.the-odds-api.com/v4/sports/${L.odds}/events?apiKey=${encodeURIComponent(apiKey)}`, { name: `The Odds API ${league} events` });
-  if (!Array.isArray(evs)) return { lines: [], spent: 0, remaining: null };
+  if (!Array.isArray(evs)) return { lines: [], books: [], spent: 0, remaining: null };
   const soon = evs.filter((e) => new Date(e.commence_time) - Date.now() < 30 * 3600e3 && new Date(e.commence_time) > Date.now());
-  const lines = [];
+  const lines = [], books = [], udLines = [];
   let spent = 0, remaining = null;
   for (const e of soon) {
     if (spent + markets.length > maxCredits) break;
-    const url = `https://api.the-odds-api.com/v4/sports/${L.odds}/events/${e.id}/odds?apiKey=${encodeURIComponent(apiKey)}&markets=${markets.join(',')}&bookmakers=prizepicks&oddsFormat=american`;
+    const url = `https://api.the-odds-api.com/v4/sports/${L.odds}/events/${e.id}/odds?apiKey=${encodeURIComponent(apiKey)}&markets=${markets.join(',')}&bookmakers=${['prizepicks', ...CONSENSUS_BOOKS].join(',')}&oddsFormat=american`;
     const r = await fetch(url).catch(() => null);
     if (!r || !r.ok) { sourceLogPush(`PrizePicks via The Odds API ${league}`, false, r ? r.status : 'network'); continue; }
     remaining = Number(r.headers.get('x-requests-remaining'));
     spent += Number(r.headers.get('x-requests-last') || markets.length);
     const j = await r.json();
     sourceLogPush(`PrizePicks via The Odds API ${league}`, true, 200);
-    for (const b of j.bookmakers || []) for (const m of b.markets || []) for (const o of m.outcomes || []) {
-      if (o.name !== 'Over') continue;
-      lines.push({ league, player: o.description, key: normName(o.description), stat: ODDS_MARKET_STAT[m.key], line: o.point, home: e.home_team, away: e.away_team });
+    for (const b of j.bookmakers || []) for (const m of b.markets || []) {
+      if (b.key === 'prizepicks' || b.key === 'underdog') {
+        for (const o of m.outcomes || []) {
+          if (o.name !== 'Over') continue;
+          (b.key === 'prizepicks' ? lines : udLines).push({ league, player: o.description, key: normName(o.description), stat: ODDS_MARKET_STAT[m.key], line: o.point, home: e.home_team, away: e.away_team });
+        }
+        continue;
+      }
+      // Sportsbook prices: pair each player's Over and Under at the same line.
+      const by = {};
+      for (const o of m.outcomes || []) (by[`${o.description}|${o.point}`] ||= {})[o.name] = o;
+      for (const x of Object.values(by)) {
+        if (!x.Over || !x.Under) continue;
+        books.push({ league, book: b.key, key: normName(x.Over.description), stat: ODDS_MARKET_STAT[m.key], line: x.Over.point, over: x.Over.price, under: x.Under.price, at: m.last_update || b.last_update });
+      }
     }
   }
-  return { lines, spent, remaining };
+  return { lines, books, udLines, spent, remaining };
 }
 
 // ---------------- DraftKings public betting splits ----------------
@@ -254,6 +343,22 @@ export async function oddsApiGameLines(league, apiKey) {
   });
 }
 
+// ---------------- Odds screen: game lines at many sportsbooks (The Odds API) ----------------
+// Cost: 1 credit per market per 10 books, so moneyline + spread + total at up to 10 books = 3 credits per sport.
+export const BOARD_BOOKS = ['draftkings', 'fanduel', 'betmgm', 'williamhill_us', 'espnbet', 'betrivers', 'fanatics', 'hardrockbet', 'bet365', 'pinnacle'];
+export async function oddsApiBoard(league, apiKey) {
+  if (!apiKey) return null;
+  const L = LEAGUES[league];
+  const url = `https://api.the-odds-api.com/v4/sports/${L.odds}/odds?apiKey=${encodeURIComponent(apiKey)}&markets=h2h,spreads,totals&bookmakers=${BOARD_BOOKS.join(',')}&oddsFormat=american`;
+  const r = await fetch(url).catch(() => null);
+  if (!r || !r.ok) { sourceLogPush(`The Odds API odds screen ${league}`, false, r ? r.status : 'network'); return null; }
+  sourceLogPush(`The Odds API odds screen ${league}`, true, 200);
+  const remaining = Number(r.headers.get('x-requests-remaining'));
+  const spent = Number(r.headers.get('x-requests-last') || 3);
+  const events = await r.json().catch(() => null);
+  return Array.isArray(events) ? { events, remaining: Number.isFinite(remaining) ? remaining : null, spent } : null;
+}
+
 // ---------------- ESPN rosters + game logs (for hit rates) ----------------
 export async function espnRosterIndex(league) {
   const L = LEAGUES[league];
@@ -283,9 +388,9 @@ const LOG_COLS = {
   sog: [['shotsTotal', 'shots', 'shotsOnGoal']], saves: [['saves']], goals: [['goals']], hits: [['hits']], nhl_blk: [['blockedShots']],
 };
 
-export async function espnGameLog(league, athleteId) {
+export async function espnGameLog(league, athleteId, { season = null, max = 20 } = {}) {
   const L = LEAGUES[league];
-  const j = await getJSON(`https://site.web.api.espn.com/apis/common/v3/sports/${L.espn}/athletes/${athleteId}/gamelog`);
+  const j = await getJSON(`https://site.web.api.espn.com/apis/common/v3/sports/${L.espn}/athletes/${athleteId}/gamelog${season ? `?season=${season}` : ''}`);
   if (!j) return null;
   const names = j.names || [];
   const games = [];
@@ -311,8 +416,8 @@ export async function espnGameLog(league, athleteId) {
     }
     return null;
   };
-  const out = { names, games: games.slice(0, 20).map((g) => {
-    const row = { date: g.date, opp: g.opp };
+  const out = { names, games: games.slice(0, max).map((g) => {
+    const row = { id: g.id, date: g.date, opp: g.opp };
     for (const [code, parts] of Object.entries(LOG_COLS)) {
       let sum = 0, ok = true;
       for (const opts of parts) { const v = val(g, opts); if (v == null) { ok = false; break; } sum += v; }
@@ -321,4 +426,56 @@ export async function espnGameLog(league, athleteId) {
     return row;
   }) };
   return out;
+}
+
+// ---------------- NFL official injury report (NFL.com, public page) ----------------
+// Teams file it Wed-Sat; game status is Out / Doubtful / Questionable. Returns null when
+// the page is last week's report (every game on it has already been played).
+const MONTHS = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+export async function nflOfficialInjuries() {
+  const html = await getText('https://www.nfl.com/injuries/', { name: 'NFL official injury report' });
+  const week = (html.match(/Injuries - WEEK (\d+)/i) || [])[1] || '?';
+  const now = new Date();
+  const dates = [...html.matchAll(/(?:MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY), ([A-Z]+) (\d+)(?:ST|ND|RD|TH)/g)].map((m) => {
+    const mo = MONTHS.indexOf(m[1]);
+    let y = now.getUTCFullYear();
+    if (mo === 0 && now.getUTCMonth() === 11) y += 1; else if (mo === 11 && now.getUTCMonth() === 0) y -= 1;
+    return Date.UTC(y, mo, +m[2], 12);
+  }).filter((d) => !Number.isNaN(d));
+  // Game day (noon UTC) + 1 day: anything older means this is last week's report.
+  if (!dates.length || Math.max(...dates) + 86400000 * 1.5 < now.getTime()) return { week, stale: true, players: {} };
+  const players = {};
+  for (const m of html.matchAll(/<tr>\s*<td[^>]*>\s*<a[^>]*>\s*([^<]+?)\s*<\/a>\s*<\/td>\s*<td>([^<]*)<\/td>\s*<td>([^<]*)<\/td>\s*<td>([^<]*)<\/td>\s*<td>([^<]*)<\/td>/g)) {
+    const [, name, pos, injury, practice, game] = m.map((x) => (x || '').trim());
+    if (!game && !/Did Not/i.test(practice)) continue;
+    players[normName(name)] = { name, pos, status: game || 'Questionable', practice, injury, note: [injury, practice].filter(Boolean).join(', ') };
+  }
+  return { week, stale: false, at: `Week ${week}`, players };
+}
+
+// ---------------- NHL starting goalies: ESPN + Daily Faceoff (public page) ----------------
+// Returns { byTeam: { ABBR: { name, key, espn, df, sources } } } for today's games.
+export async function nhlStartingGoalies() {
+  const byTeam = {};
+  const sb = await getJSON('https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard', { name: 'ESPN NHL probable goalies' }).catch(() => null);
+  for (const e of sb?.events || []) for (const c of e.competitions?.[0]?.competitors || []) {
+    const p = (c.probables || []).find((x) => x.name === 'probableStartingGoalie') || c.probables?.[0];
+    if (p?.athlete) byTeam[c.team.abbreviation] = { name: p.athlete.displayName, key: normName(p.athlete.displayName), espn: p.status?.name || 'Expected', teamName: c.team.displayName };
+  }
+  let dfOk = false;
+  try {
+    const html = await getText('https://www.dailyfaceoff.com/starting-goalies', { name: 'Daily Faceoff starting goalies' });
+    const j = JSON.parse(html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)[1]);
+    for (const g of j.props?.pageProps?.data || []) for (const side of ['home', 'away']) {
+      const name = g[`${side}GoalieName`]; if (!name) continue;
+      const teamName = g[`${side}TeamName`];
+      const ab = Object.keys(byTeam).find((a) => byTeam[a].teamName === teamName) || g[`${side}TeamAbbreviation`];
+      const df = g[`${side}NewsStrengthName`] || 'Unconfirmed';
+      const cur = byTeam[ab];
+      if (cur && cur.key !== normName(name)) cur.conflict = { name, df };
+      else byTeam[ab] = { ...(cur || { name, key: normName(name), teamName }), df };
+    }
+    dfOk = true;
+  } catch { /* Daily Faceoff unavailable: ESPN alone */ }
+  return { byTeam, dfOk };
 }

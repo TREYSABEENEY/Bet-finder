@@ -1,0 +1,270 @@
+// Phone test of the live site: taps through every screen, checks for errors, broken layout and bad data.
+// Run by .github/workflows/e2e.yml. Prints a report to the log.
+const { chromium, devices } = require('playwright');
+const URL = process.env.SITE || 'https://treysabeeney.github.io/Bet-finder/';
+const problems = [];
+const note = (m) => { console.log(m); };
+const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
+
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ ...devices['iPhone 13'] });
+  const pg = await ctx.newPage();
+  pg.on('pageerror', (e) => bad(`JS error: ${e.message}`));
+  pg.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) bad(`console: ${m.text()}`); });
+  pg.on('requestfailed', (r) => { if (!/espncdn|headshots/.test(r.url())) note(`request failed: ${r.url().slice(0, 120)} ${r.failure()?.errorText}`); });
+  await pg.goto(URL, { waitUntil: 'networkidle' });
+  await pg.waitForTimeout(1500);
+  const overflow = async (where) => {
+    const o = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (o > 2) bad(`${where}: page is ${o}px wider than the phone screen`);
+  };
+  const tap = async (sel, where) => {
+    const el = pg.locator(sel).first();
+    if (!(await el.count())) { note(`(skip ${where}: nothing to tap)`); return false; }
+    await el.scrollIntoViewIfNeeded().catch(() => {});
+    await el.click({ timeout: 5000 }).catch((e) => bad(`${where}: tap failed ${e.message.split('\n')[0]}`));
+    await pg.waitForTimeout(250);
+    return true;
+  };
+  const empty = async (where) => {
+    const t = (await pg.locator('#view').innerText()).trim();
+    if (!t) bad(`${where}: blank screen`);
+    if (/undefined|NaN|\[object Object\]/.test(t)) bad(`${where}: shows "${(t.match(/.{0,40}(undefined|NaN|\[object Object\]).{0,40}/) || [''])[0]}"`);
+  };
+
+  // ---- data checks ----
+  const data = await pg.evaluate(() => {
+    const now = Date.now();
+    const out = { games: D.games.length, props: D.props.length, issues: [] };
+    for (const g of D.games) {
+      if (g.state === 'pre' && now - new Date(g.start) > 45 * 60e3) out.issues.push(`game ${g.away.abbr}@${g.home.abbr} still "upcoming" ${Math.round((now - new Date(g.start)) / 60e3)} min after start`);
+      if (!g.home?.abbr || !g.away?.abbr) out.issues.push(`game ${g.id} missing team`);
+    }
+    const ids = new Set(D.games.map((g) => g.id));
+    let noGame = 0, badFair = 0, badOdds = 0;
+    for (const p of D.props) {
+      if (!ids.has(p.gameId)) noGame++;
+      if (p.fairOver != null && (p.fairOver <= 0 || p.fairOver >= 1)) badFair++;
+      if (p.dk && (p.dk.over == null || p.dk.under == null) && new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3) badOdds++; // later games: DK posts lines before prices
+    }
+    if (noGame) out.issues.push(`${noGame} props point to a game that isn't listed`);
+    if (badFair) out.issues.push(`${badFair} props with impossible fair chance`);
+    if (badOdds) out.issues.push(`${badOdds} props missing DraftKings odds`);
+    const O = D.odds || {};
+    out.evs = (O.evs || []).length; out.arbs = (O.arbs || []).length; out.screen = (O.screen || []).length;
+    for (const e of O.evs || []) if (!(e.ev > 0 && e.ev < 0.25) || e.fairP <= 0 || e.fairP >= 1) out.issues.push(`odd +EV row ${JSON.stringify(e).slice(0, 120)}`);
+    for (const a of O.arbs || []) if (!(a.profit > 0) || Math.abs(a.a.stake + a.b.stake - 1) > 0.01) out.issues.push(`odd arb row`);
+    out.record = D.record?.all;
+    out.updatedMinAgo = Math.round((now - new Date(D.updated)) / 60e3);
+    out.live = D.games.filter((g) => g.state === 'in').map((g) => `${g.league} ${g.away.abbr}@${g.home.abbr}`);
+    return out;
+  });
+  note(`Data: ${data.games} games, ${data.props} props, +EV ${data.evs}, arbs ${data.arbs}, odds screen ${data.screen} markets, updated ${data.updatedMinAgo} min ago, live: ${data.live.join(', ') || 'none'}`);
+  note(`App record: ${JSON.stringify(data.record)}`);
+  for (const i of data.issues.slice(0, 15)) bad(`data: ${i}`);
+  if (data.updatedMinAgo > 20) bad(`data is ${data.updatedMinAgo} min old`);
+
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light') {
+      await tap('#settingsBtn', 'settings');
+      await pg.selectOption('#setTheme', 'light');
+      await pg.locator('#settings button.primary').click();
+      await pg.waitForTimeout(300);
+      const bg = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      note(`light mode background: ${bg}`);
+    }
+    for (const lg of ['ALL', 'NBA', 'NFL', 'NHL']) {
+      await tap(`#leagueChips [data-lg="${lg}"]`, `league ${lg}`);
+      for (const tab of ['games', 'best', 'odds', 'players', 'log']) {
+        await tap(`#tabs [data-tab="${tab}"]`, `tab ${tab}`);
+        await empty(`${theme}/${lg}/${tab}`); await overflow(`${theme}/${lg}/${tab}`);
+        if (tab === 'best' && theme === 'dark') {
+          for (const c of await pg.locator('[data-bcat]').evaluateAll((els) => els.map((e) => e.dataset.bcat))) {
+            await tap(`[data-bcat="${c}"]`, `best ${c}`); await empty(`${lg}/best/${c}`); await overflow(`${lg}/best/${c}`);
+          }
+        }
+        if (tab === 'odds' && theme === 'dark') {
+          for (const sec of ['+EV', 'Arbs', 'Screen', 'Pickem']) {
+            await tap(`[data-osec="${sec}"]`, `odds ${sec}`); await empty(`${lg}/odds/${sec}`); await overflow(`${lg}/odds/${sec}`);
+            if (sec === '+EV') for (const v of ['0', '5']) { await tap(`[data-minev="${v}"]`, `minEV ${v}`); await empty(`${lg}/odds/+EV/${v}`); }
+            if (sec === '+EV') for (const k of ['Game lines', 'Props', 'All']) { await tap(`[data-okind="${k}"]`, `kind ${k}`); await empty(`${lg}/odds/${k}`); }
+          }
+        }
+        if (tab === 'players' && theme === 'dark') {
+          await pg.fill('#playerSearch', 'a'); await pg.waitForTimeout(300); await empty(`${lg}/search a`);
+          await pg.fill('#playerSearch', 'zzzz'); await pg.waitForTimeout(300);
+          await pg.fill('#playerSearch', '');
+        }
+      }
+    }
+  }
+  // back to dark, All
+  await tap('#settingsBtn', 'settings'); await pg.selectOption('#setTheme', 'dark'); await pg.locator('#settings button.primary').click();
+  await tap('#leagueChips [data-lg="ALL"]', 'all');
+
+  // ---- every game page and section ----
+  await tap('#tabs [data-tab="games"]', 'games');
+  const hrefs = await pg.locator('a.ev').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+  note(`Game cards: ${hrefs.length}`);
+  for (const h of hrefs.slice(0, 12)) {
+    await pg.evaluate((x) => { location.hash = x; }, h); await pg.waitForTimeout(400);
+    const title = (await pg.locator('.gamehead').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 60);
+    for (const sec of ['best', 'money', 'players', 'teams', 'injuries']) {
+      await tap(`[data-gsec="${sec}"]`, `${title} ${sec}`); await empty(`${title}/${sec}`); await overflow(`${title}/${sec}`);
+    }
+    // open a player section, tap More: section must stay open
+    await tap('[data-gsec="players"]', 'players');
+    if (await pg.locator('details.player summary').count()) {
+      await pg.locator('details.player summary').first().click(); await pg.waitForTimeout(200);
+      const btn = pg.locator('details.player[open] [data-pick]').first();
+      if (await btn.count()) {
+        await btn.click(); await pg.waitForTimeout(300);
+        if (!(await pg.locator('details.player[open]').count())) bad(`${title}: player section closed after tapping More/Less`);
+        await pg.locator('details.player[open] [data-pick]').first().click().catch(() => {}); // undo
+      }
+    }
+    // open a prop card
+    await tap('[data-gsec="best"]', 'best');
+    if (await tap('.prow[data-open]', `${title} open prop`)) { await empty(`${title} prop card`); await tap('.prow[data-open]', 'close prop'); }
+  }
+  await pg.evaluate(() => { location.hash = ''; });
+
+  // ---- slip ----
+  await tap('#tabs [data-tab="best"]', 'best');
+  await tap('[data-bcat="All"]', 'all');
+  const picks = pg.locator('.prow .ob[data-pick]');
+  const n = Math.min(await picks.count(), 10);
+  let added = 0;
+  for (let i = 0; i < n && added < 5; i += 2) { await picks.nth(i).click(); await pg.waitForTimeout(150); added++; }
+  if (added) {
+    if (!(await pg.locator('#slipbar:not([hidden])').count())) bad('slip bar not showing after adding picks');
+    const bar = await pg.locator('#slipbar').innerText();
+    note(`slip bar: ${bar.replace(/\s+/g, ' ')}`);
+    if (!bar.includes(String(added))) bad(`slip bar count wrong (added ${added}): ${bar}`);
+    await pg.locator('#slipbar').click(); await pg.waitForTimeout(300);
+    const sheet = await pg.locator('#slipSheet').innerText();
+    if (!/Power|Flex/.test(sheet)) bad('slip sheet has no Power/Flex results');
+    const evs = sheet.match(/[-+]\d+\.\d%/g) || [];
+    note(`slip sheet entries: ${evs.join(' ')}`);
+    await pg.locator('#clearSlip').click(); await pg.waitForTimeout(300);
+    if (await pg.locator('#slipbar:not([hidden])').count()) bad('slip bar still showing after clearing');
+  }
+
+  // ---- My Bets: log, edit, delete ----
+  await tap('#tabs [data-tab="log"]', 'log');
+  await tap('#addBet', 'add bet');
+  await pg.fill('#logForm [name=desc]', 'Test pick Over 20.5');
+  await pg.fill('#logForm [name=stake]', '10');
+  await pg.fill('#logForm [name=toWin]', '19.09');
+  await pg.selectOption('#logForm [name=result]', 'win');
+  await pg.locator('#logForm button[value=save]').click(); await pg.waitForTimeout(300);
+  const logTxt = await pg.locator('#view').innerText();
+  if (!logTxt.includes('Test pick')) bad('logged bet not listed');
+  if (!/\$9\.09/.test(logTxt)) bad(`profit for a $10 bet returning $19.09 should be $9.09: ${(logTxt.match(/Profit\s*\S+/) || [''])[0]}`);
+  await tap('[data-edit]', 'edit bet');
+  await pg.locator('#logDelete').click(); await pg.waitForTimeout(300);
+  if ((await pg.locator('#view').innerText()).includes('Test pick')) bad('deleted bet still listed');
+  // + Track from Odds tab prefill
+  await tap('#tabs [data-tab="odds"]', 'odds'); await tap('[data-osec="+EV"]', '+EV'); await tap('[data-minev="0"]', '0');
+  if (await tap('.evc [data-log]', 'track')) {
+    const v = await pg.evaluate(() => ({ book: document.querySelector('#logForm [name=book]').value, desc: document.querySelector('#logForm [name=desc]').value, stake: document.querySelector('#logForm [name=stake]').value }));
+    note(`+Track prefill: ${JSON.stringify(v)}`);
+    if (!v.desc) bad('+ Track did not fill the bet');
+    await pg.locator('#logForm button[value=cancel]').click();
+  }
+
+  // ---- new features: colors, refs, splits, teammate boosts, closing-line refs ----
+  {
+    const col = await pg.evaluate(() => { const cs = getComputedStyle(document.body); return { bg: cs.backgroundColor, blue: cs.getPropertyValue('--blue').trim(), accent: cs.getPropertyValue('--accent').trim() }; });
+    note(`Colors: ${JSON.stringify(col)}`);
+    if (!/rgb\(0, 0, 0\)/.test(col.bg)) bad(`background is not black: ${col.bg}`);
+    const isBlue = (hex) => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return false; const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16)); return b > r + 40 && b > g + 20; };
+    if (isBlue(col.blue) || isBlue(col.accent)) bad('a blue accent is still in the color scheme');
+    const refG = await pg.evaluate(() => (D.games.find((g) => g.refInfo && g.state === 'pre') || {}).id);
+    if (refG) {
+      await pg.evaluate((id) => { location.hash = '#game/' + id; }, refG); await pg.waitForTimeout(600);
+      const txt = await pg.locator('#view').innerText();
+      if (!/Referees?/i.test(txt)) bad('referee card missing on a game with assigned refs'); else note('referee card shown');
+      await empty('game page with referees');
+      await pg.evaluate(() => { location.hash = ''; }); await pg.waitForTimeout(300);
+    } else note('(no referee assignments right now)');
+    const wxG = await pg.evaluate(() => (D.games.find((g) => g.wx && g.state === 'pre') || {}).id);
+    if (wxG) { await pg.evaluate((id) => { location.hash = '#game/' + id; }, wxG); await pg.waitForTimeout(600); if (!/Weather at kickoff/i.test(await pg.locator('#view').innerText())) bad('weather card missing'); else note('weather card shown'); await pg.evaluate(() => { location.hash = ''; }); await pg.waitForTimeout(300); }
+    else note('(no outdoor NFL games in the forecast window)');
+    await tap('#tabs [data-tab="players"]', 'players');
+    await pg.fill('#playerSearch', '').catch(() => {}); await pg.waitForTimeout(400);
+    if (!/Teammate out boosts/i.test(await pg.locator('#view').innerText())) bad('Teammate out boosts section missing'); else note('Teammate out boosts section shown');
+    // A prop with a with/without split: open its details and look for the tag.
+    const wp = await pg.evaluate(() => { const p = D.props.find((q) => q.without?.length && !q.live); return p ? p.player : null; });
+    if (wp) {
+      await pg.fill('#playerSearch', wp).catch(() => {}); await pg.waitForTimeout(500);
+      const row = pg.locator('.prow').first();
+      if (await row.count()) { await row.click(); await pg.waitForTimeout(400); }
+      const txt = await pg.locator('#view').innerText();
+      if (/Without [\s\S]{0,60}out today/i.test(txt)) note(`with/without split shown for ${wp}`); else note(`(with/without tag not visible for ${wp} in search view)`);
+      if (/vs [A-Z]{2,4}[\s\S]{0,80}meeting/i.test(txt)) note('vs-opponent split shown');
+      await pg.fill('#playerSearch', '').catch(() => {});
+    }
+    // + My Bets keeps a reference so the closing line can be checked later.
+    await tap('#tabs [data-tab="best"]', 'best');
+    const row = pg.locator('.prow').first();
+    if (await row.count()) {
+      await row.click(); await pg.waitForTimeout(400);
+      const mb = pg.locator('button[data-log]').first();
+      if (await mb.count()) {
+        await mb.click(); await pg.waitForTimeout(300);
+        await pg.locator('#logForm [name=stake]').fill('5');
+        await pg.locator('#logForm button[value=save]').click(); await pg.waitForTimeout(300);
+        const ref = await pg.evaluate(() => { const b = JSON.parse(localStorage.getItem('bf.bets') || '[]').slice(-1)[0]; return b ? b.ref : null; });
+        note(`saved bet ref: ${ref ? ref.slice(0, 120) : 'none'}`);
+        if (!ref) bad('a bet tracked from the app has no closing-line reference');
+        await pg.evaluate(() => { const a = JSON.parse(localStorage.getItem('bf.bets') || '[]'); a.pop(); localStorage.setItem('bf.bets', JSON.stringify(a)); });
+      }
+    }
+  }
+
+  // ---- Today panel on the home screen ----
+  await tap('#tabs [data-tab="games"]', 'games');
+  { const txt = await pg.locator('#view').innerText(); if (!/top picks/i.test(txt)) bad('Today panel (Top picks) missing on home'); else note('Today panel shown'); }
+  if (await pg.locator('[data-tipdone]').count()) { await tap('[data-tipdone]', 'tip got it'); if (await pg.locator('[data-tipdone]').count()) bad('how-to card did not close'); }
+  if (await pg.locator('.seeall').count()) { await tap('.seeall', 'see all'); note('see-all link works'); await tap('#tabs [data-tab="games"]', 'games'); }
+
+  // ---- why lines, share a pick, instant open ----
+  await tap('#tabs [data-tab="games"]', 'games');
+  note(`why lines on home: ${await pg.locator('.why').count()}`);
+  {
+    const ctx2 = await b.newContext({ ...devices['iPhone 13'] }); const p2 = await ctx2.newPage();
+    await p2.goto(URL); await p2.waitForTimeout(2500); // first visit saves data
+    await p2.reload(); const t0 = Date.now();
+    await p2.waitForSelector('.prow, a.ev, .empty', { timeout: 8000 }).catch(() => {});
+    note(`second open: content after ${Date.now() - t0} ms`);
+    await ctx2.close();
+  }
+
+  // ---- favorites ----
+  await tap('#tabs [data-tab="best"]', 'best');
+  if (await pg.locator('[data-bcat="All"]').count()) await tap('[data-bcat="All"]', 'all picks');
+  if (await tap('.prow .star:not(.on)', 'favorite')) {
+    note(`starred: ${JSON.stringify(await pg.evaluate(() => [...favs]))}`);
+    await tap('#tabs [data-tab="games"]', 'games');
+    if (!/your players today/i.test(await pg.locator('#view').innerText())) bad('favorite not shown on Games');
+    await tap('#tabs [data-tab="best"]', 'best'); await tap('.prow .star.on', 'unfavorite');
+  }
+
+  // ---- live refresh (real ESPN, real browser) ----
+  const liveG = await pg.evaluate(() => (D.games.find((g) => g.state === 'in') || {}).id);
+  if (liveG) {
+    await pg.evaluate((id) => { location.hash = '#game/' + id; }, liveG);
+    await pg.waitForTimeout(20000);
+    const r = await pg.evaluate((id) => { const g = D.games.find((x) => x.id === id); const ps = D.props.filter((p) => p.gameId === id); return { liveAt: g.liveAt ? Math.round((Date.now() - g.liveAt) / 1000) : null, score: `${g.away.score}-${g.home.score}`, status: g.statusText, fresh: ps.filter((p) => p.dk.updated && Date.now() - new Date(p.dk.updated) < 60e3).length, props: ps.length }; }, liveG);
+    note(`Live game check: ${JSON.stringify(r)}`);
+    if (r.liveAt == null || r.liveAt > 30) bad('live game did not refresh within 20 seconds');
+    if (r.props && !r.fresh) bad('live props did not refresh');
+    await empty('live game page');
+  } else note('(no live game right now: live refresh not tested)');
+
+  await b.close();
+  console.log(`\n==== ${problems.length} problem(s) ====`);
+  for (const p of [...new Set(problems)]) console.log(' -', p);
+})();

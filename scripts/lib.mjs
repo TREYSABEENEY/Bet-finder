@@ -86,7 +86,13 @@ export function devig(oddsA, oddsB) {
   const a = americanToProb(oddsA);
   const b = americanToProb(oddsB);
   if (a == null || b == null) return null;
-  return a / (a + b);
+  // Power method: find k so a^k + b^k = 1. Books shade the longshot side more than the favorite,
+  // and this removes the cut the way the research found fits real results best. Near-even lines come out the same.
+  if (a + b <= 1) return a / (a + b);
+  let lo = 1, hi = 3;
+  for (let i = 0; i < 40; i++) { const k = (lo + hi) / 2; if (a ** k + b ** k > 1) lo = k; else hi = k; }
+  const k = (lo + hi) / 2;
+  return a ** k / (a ** k + b ** k);
 }
 
 // Standard normal helpers, used to estimate a fair chance at a slightly different line.
@@ -185,3 +191,25 @@ export const STAT_LABEL = {
   rush_yds: 'Rush Yards', pass_rush_yds: 'Pass+Rush Yards', rush_att: 'Rush Attempts', rec_yds: 'Receiving Yards', rec: 'Receptions', rush_rec_yds: 'Rush+Rec Yards',
   sog: 'Shots on Goal', kick_pts: 'Kicking Points', tackles: 'Tackles+Assists', solo_tkl: 'Tackles', sacks: 'Sacks', xp: 'Extra Points', fg: 'Field Goals', saves: 'Goalie Saves', goals: 'Goals', hits: 'Hits', nhl_blk: 'Blocked Shots',
 };
+
+// Is The Odds API event (home, away, start) the same game as an ESPN game? Kickoff within 3 hours and both
+// teams match by name: exact, or sharing a distinctive word (4+ letters, not a generic club word).
+const GENERIC = new Set(['club', 'city', 'united', 'real', 'sporting', 'athletic', 'football', 'calcio', 'deportivo', 'atletico', 'saint', 'state']);
+const words = (s) => normName(s).split(' ').filter((w) => w.length >= 4 && !GENERIC.has(w));
+export function teamMatches(a, b) {
+  const na = normName(a), nb = normName(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const wb = new Set(words(b));
+  return words(a).some((w) => wb.has(w));
+}
+export function sameGame(g, home, away, start) {
+  const dt = start && g.start ? Math.abs(new Date(start) - new Date(g.start)) : 0;
+  if (dt > 3 * 3600e3) return false;
+  const h = teamMatches(g.home.name, home), a = teamMatches(g.away.name, away);
+  if (h && a) return true;
+  // One team is clearly the same club (same name, or one name inside the other) and kickoff is the same:
+  // covers "Inter Milan" / "Internazionale" without pairing "Atletico Madrid" with "Real Madrid".
+  const strong = (x, y) => { const p = normName(x), q = normName(y); return !!p && !!q && (p === q || p.includes(q) || q.includes(p)); };
+  return (strong(g.home.name, home) || strong(g.away.name, away)) && !!start && dt <= 30 * 60e3;
+}

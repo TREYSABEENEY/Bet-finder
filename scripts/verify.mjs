@@ -1,7 +1,7 @@
 // Accuracy check: compares what the app shows with independent sources. Run by hand from the Actions tab.
-// Uses about 8 of The Odds API's free credits per run.
+// Uses about 11 of The Odds API's free credits per run.
 import { espnDraftKingsProps, espnGames } from './sources.mjs';
-import { normName, devig } from './lib.mjs';
+import { normName, devig, sameGame } from './lib.mjs';
 
 const KEY = process.env.ODDS_API_KEY;
 const SITE = 'https://treysabeeney.github.io/Bet-finder/data/latest.json';
@@ -24,7 +24,8 @@ else {
     placeholder: D.props.filter((p) => /^Player \d/.test(p.player)).length,
     finishedGame: D.props.filter((p) => gm.get(p.gameId)?.state === 'post').length,
     noGame: D.props.filter((p) => !gm.get(p.gameId)).length,
-    oddsMissing: D.props.filter((p) => p.dk.over == null || p.dk.under == null).length,
+    // Only games in the next 36 hours: DraftKings posts lines for later games (e.g. Sunday NFL) before it posts prices.
+    oddsMissing: D.props.filter((p) => (p.dk.over == null || p.dk.under == null) && new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3).length,
   };
   const dupKeys = new Set(); let dups = 0;
   for (const p of D.props) { const k = `${p.league}|${p.athleteId}|${p.stat}|${p.gameId}`; if (dupKeys.has(k)) dups++; dupKeys.add(k); }
@@ -50,7 +51,7 @@ for (const lg of ['NBA', 'NHL']) {
   const g = games[0];
   const { props } = await espnDraftKingsProps(lg, [g.id]);
   const evs = await j(`https://api.the-odds-api.com/v4/sports/${SPORT[lg]}/events?apiKey=${KEY}`);
-  const ev = evs?.find((e) => e.home_team === g.home.name);
+  const ev = evs?.find((e) => sameGame(g, e.home_team, e.away_team, e.commence_time));
   if (!ev) { out(`${lg}: could not find ${g.away.name} @ ${g.home.name} on The Odds API`); continue; }
   const r = await fetch(`https://api.the-odds-api.com/v4/sports/${SPORT[lg]}/events/${ev.id}/odds?apiKey=${KEY}&markets=${MARKETS[lg].join(',')}&bookmakers=draftkings&oddsFormat=american`);
   creditsLeft = r.headers.get('x-requests-remaining');
@@ -61,7 +62,8 @@ for (const lg of ['NBA', 'NHL']) {
     const a = await j(`https://sports.core.api.espn.com/v2/sports/${lg === 'NBA' ? 'basketball/leagues/nba' : 'hockey/leagues/nhl'}/athletes/${id}`);
     if (a) names[id] = normName(a.displayName);
   }));
-  let compared = 0, lineSame = 0, oddsClose = 0, sideSwapped = 0, onlyOdds = 0;
+  let compared = 0, lineSame = 0, oddsClose = 0, sideSwapped = 0, onlyOdds = 0, fresh = 0, freshClose = 0, staleN = 0;
+  const isStale = (p) => { const ms = Date.parse(p.updated || ''); return Number.isFinite(ms) && Date.now() - ms > 180 * 60000; };
   const mism = [];
   for (const m of o.bookmakers?.[0]?.markets || []) {
     const byPlayer = {};
@@ -75,6 +77,7 @@ for (const lg of ['NBA', 'NHL']) {
         lineSame++;
         const d1 = Math.abs(mine.over - sides.Over.price), d2 = Math.abs(mine.under - sides.Under.price);
         const s1 = Math.abs(mine.over - sides.Under.price), s2 = Math.abs(mine.under - sides.Over.price);
+        if (isStale(mine)) staleN++; else { fresh++; if (d1 <= 6 && d2 <= 6) freshClose++; }
         if (d1 <= 6 && d2 <= 6) oddsClose++;
         else if (s1 <= 6 && s2 <= 6) sideSwapped++;
         else mism.push(`${pl} ${m.key} ${mine.line}: ESPN ${mine.over}/${mine.under} vs OddsAPI ${sides.Over.price}/${sides.Under.price}`);
@@ -82,25 +85,26 @@ for (const lg of ['NBA', 'NHL']) {
     }
   }
   out(`${lg} ${g.away.abbr} @ ${g.home.abbr}: compared ${compared} | same line ${pctMatch(lineSame, compared)} | odds within 6 cents ${pctMatch(oddsClose, lineSame)} | over/under swapped ${sideSwapped} | on Odds API only ${onlyOdds}`);
+  out(`  fresh odds (updated in last 3h, the only ones the app ranks): ${pctMatch(freshClose, fresh)} within 6 cents | flagged stale ${staleN}`);
   for (const x of mism.slice(0, 8)) out('  differs:', x);
 }
 
 // ---------- 3. Game lines: ESPN vs The Odds API ----------
 out('\n## 3. Game lines: ESPN (DraftKings) vs The Odds API (DraftKings)');
 {
-  const games = (await espnGames('NBA', new Date(Date.now() - 8 * 3600e3))).filter((g) => g.state === 'pre' && g.lines);
+  const games = (D?.games || []).filter((g) => g.league === 'NBA' && g.state === 'pre' && g.lines);
   const r = await fetch(`https://api.the-odds-api.com/v4/sports/basketball_nba/odds?apiKey=${KEY}&regions=us&markets=h2h,spreads,totals&bookmakers=draftkings&oddsFormat=american`);
   creditsLeft = r.headers.get('x-requests-remaining');
   const arr = (await r.json()) || [];
   let n = 0, spreadSame = 0, totalSame = 0, mlClose = 0;
   for (const g of games) {
-    const e = arr.find((x) => x.home_team === g.home.name);
+    const e = arr.find((x) => sameGame(g, x.home_team, x.away_team, x.commence_time));
     const mk = (k) => e?.bookmakers?.[0]?.markets?.find((m) => m.key === k)?.outcomes || [];
     if (!e || !mk('spreads').length) continue;
     n++;
-    const sp = mk('spreads').find((x) => x.name === g.home.name)?.point;
+    const sp = mk('spreads').find((x) => x.name === e.home_team)?.point;
     const tot = mk('totals').find((x) => x.name === 'Over')?.point;
-    const hml = mk('h2h').find((x) => x.name === g.home.name)?.price;
+    const hml = mk('h2h').find((x) => x.name === e.home_team)?.price;
     if (sp === g.lines.spread) spreadSame++; else out(`  spread differs ${g.away.abbr}@${g.home.abbr}: ESPN ${g.lines.spread} vs ${sp}`);
     if (tot === g.lines.total) totalSame++; else out(`  total differs ${g.away.abbr}@${g.home.abbr}: ESPN ${g.lines.total} vs ${tot}`);
     if (g.lines.homeML != null && Math.abs(g.lines.homeML - hml) <= 10) mlClose++; else out(`  moneyline differs ${g.away.abbr}@${g.home.abbr}: ESPN ${g.lines.homeML} vs ${hml}`);
@@ -144,4 +148,29 @@ if (D) {
   const pre = D.games.filter((g) => g.state === 'pre');
   out(`Upcoming games with splits: ${pctMatch(pre.filter((g) => g.splits?.length).length, pre.length)} | by league: ${['NBA', 'NFL', 'NHL'].map((l) => `${l} ${pre.filter((g) => g.league === l && g.splits?.length).length}/${pre.filter((g) => g.league === l).length}`).join(', ')}`);
 }
+// ---------- 6. Soccer: published DraftKings 3-way lines vs The Odds API's DraftKings feed ----------
+out('\n## 6. Soccer lines: app (ESPN DraftKings) vs The Odds API (DraftKings)');
+for (const [lg, sport] of [['EPL', 'soccer_epl'], ['LALIGA', 'soccer_spain_la_liga'], ['UCL', 'soccer_uefa_champs_league']]) {
+  const games = (D?.games || []).filter((g) => g.league === lg && g.state === 'pre' && g.lines && new Date(g.start) - Date.now() < 4 * 86400e3);
+  if (!games.length) { out(`${lg}: no upcoming games with lines`); continue; }
+  const r = await fetch(`https://api.the-odds-api.com/v4/sports/${sport}/odds?apiKey=${KEY}&markets=h2h&bookmakers=draftkings&oddsFormat=american`);
+  creditsLeft = r.headers.get('x-requests-remaining');
+  const arr = r.ok ? await r.json() : [];
+  let n = 0, ok = 0; const diffs = [];
+  for (const g of games) {
+    const e = arr.find((x) => sameGame(g, x.home_team, x.away_team, x.commence_time));
+    const o = e?.bookmakers?.[0]?.markets?.[0]?.outcomes;
+    if (!o) continue;
+    n++;
+    const H = o.find((x) => x.name === e.home_team)?.price, A = o.find((x) => x.name === e.away_team)?.price, Dr = o.find((x) => x.name === 'Draw')?.price;
+    const close = (a, b) => a != null && b != null && Math.abs(a - b) <= 15;
+    if (close(H, g.lines.homeML) && close(A, g.lines.awayML) && close(Dr, g.lines.drawML)) ok++;
+    else diffs.push(`${g.away.abbr} @ ${g.home.abbr}: app ${g.lines.homeML}/${g.lines.drawML}/${g.lines.awayML} vs ${H}/${Dr}/${A}`);
+  }
+  out(`${lg}: compared ${n} | home/draw/away all within 15 cents ${pctMatch(ok, n)}`);
+  for (const d of diffs.slice(0, 5)) out('  differs:', d);
+}
+const soc = (D?.games || []).filter((g) => ['EPL', 'LALIGA', 'UCL'].includes(g.league));
+out(`Soccer games published: ${soc.length} | with lines ${soc.filter((g) => g.lines?.homeML != null && g.lines?.drawML != null).length} | rest days known ${soc.filter((g) => g.home.restDays != null).length}`);
+
 out(`\nThe Odds API credits left: ${creditsLeft}`);
