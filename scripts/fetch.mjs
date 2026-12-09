@@ -214,7 +214,7 @@ for (const [k, arr] of Object.entries(history)) {
 const firstToday = (k) => (history[k] || []).find((x) => now - new Date(x[0]) < 24 * HOUR) || null;
 
 // ---------------- Hit rates from ESPN game logs ----------------
-const logs = {}, prevLogs = {};
+const logs = {}, prevLogs = {}, prev2Logs = {};
 for (const lg of leagues) {
   const lf = path.join(DATA, 'cache', `logs-${lg}.json`);
   const cache = readJSON(lf, {});
@@ -240,15 +240,25 @@ for (const lg of leagues) {
     const prev = readJSON(pf, {});
     const yr = new Date().getUTCMonth() >= 7 ? new Date().getUTCFullYear() : new Date().getUTCFullYear() - 1; // season start year
     const prevSeason = lg === 'NFL' ? yr - 1 : yr; // ESPN labels NBA/NHL seasons by the year they end
-    const want = ids.filter((id) => !prev[id] || now - new Date(prev[id].at) > 7 * 24 * HOUR).slice(0, 80);
+    const want = ids.filter((id) => !prev[id] || now - new Date(prev[id].at) > 7 * 24 * HOUR || !prev[id].dated).slice(0, 80);
     await pool(want, 6, async (id) => {
-      const log = await espnGameLog(lg, id, { season: prevSeason, max: 90 });
-      prev[id] = { at: t, games: log ? log.games.map((g) => { const { date, ...rest } = g; return rest; }) : [] };
+      const log = await espnGameLog(lg, id, { season: prevSeason, max: 110 });
+      prev[id] = { at: t, dated: 1, games: log ? log.games : [] };
     });
     for (const [id, v] of Object.entries(prev)) if (now - new Date(v.at) > 10 * 24 * HOUR) delete prev[id];
     writeJSON(pf, prev);
-    prevLogs[lg] = prev;
-    if (want.length) console.log(`${lg} last-season logs fetched: ${want.length} (cached ${Object.keys(prev).length})`);
+    // Two seasons back, so most players reach 10 meetings with an opponent (NBA teams meet 2-4 times a year).
+    const pf2 = path.join(DATA, 'cache', `logs-prev2-${lg}.json`);
+    const prev2 = readJSON(pf2, {});
+    const want2 = ids.filter((id) => !prev2[id] || now - new Date(prev2[id].at) > 30 * 24 * HOUR).slice(0, want.length > 40 ? 20 : 60);
+    await pool(want2, 6, async (id) => {
+      const log = await espnGameLog(lg, id, { season: prevSeason - 1, max: 110 });
+      prev2[id] = { at: t, games: log ? log.games : [] };
+    });
+    for (const [id, v] of Object.entries(prev2)) if (now - new Date(v.at) > 40 * 24 * HOUR) delete prev2[id];
+    writeJSON(pf2, prev2);
+    prevLogs[lg] = prev; prev2Logs[lg] = prev2;
+    if (want.length || want2.length) console.log(`${lg} older logs fetched: last season ${want.length}, two seasons back ${want2.length} (cached ${Object.keys(prev).length}/${Object.keys(prev2).length})`);
   }
 }
 
@@ -259,14 +269,17 @@ function hitRates(league, athleteId, stat, line, oppAbbr) {
   if (!vals.length) return null;
   const rate = (arr) => (arr.length ? arr.filter((x) => x.v > line).length / arr.length : null);
   // vs today's opponent: this season + last season (same stat, same line).
+  // Up to the last 10 meetings, going back two seasons.
   const seen = new Set(log.games.map((g) => g.id));
-  const prevVals = (prevLogs[league]?.[athleteId]?.games || []).filter((g) => !seen.has(g.id)).map((g) => ({ v: g[stat], opp: g.opp })).filter((x) => x.v != null);
-  const vsOpp = [...vals, ...prevVals].filter((x) => x.opp && oppAbbr && x.opp.toUpperCase() === oppAbbr.toUpperCase());
+  const older = [...(prevLogs[league]?.[athleteId]?.games || []), ...(prev2Logs[league]?.[athleteId]?.games || [])]
+    .filter((g) => !seen.has(g.id) && (seen.add(g.id), true)).map((g) => ({ v: g[stat], opp: g.opp, date: g.date })).filter((x) => x.v != null);
+  const cur = log.games.map((g) => ({ v: g[stat], opp: g.opp, date: g.date })).filter((x) => x.v != null);
+  const vsOpp = [...cur, ...older].filter((x) => x.opp && oppAbbr && x.opp.toUpperCase() === oppAbbr.toUpperCase()).slice(0, 10);
   const avg = (arr) => arr.reduce((s, x) => s + x.v, 0) / arr.length;
   return {
     l5: rate(vals.slice(0, 5)), l10: rate(vals.slice(0, 10)), l20: rate(vals.slice(0, 20)),
     vsOpp: rate(vsOpp), vsOppN: vsOpp.length, vsOppHit: vsOpp.filter((x) => x.v > line).length,
-    vsOppAvg: vsOpp.length ? Math.round(avg(vsOpp) * 10) / 10 : null, vsOppLast: vsOpp.slice(0, 6).map((x) => x.v),
+    vsOppAvg: vsOpp.length ? Math.round(avg(vsOpp) * 10) / 10 : null, vsOppLast: vsOpp.map((x) => x.v), vsOppDates: vsOpp.map((x) => (x.date || '').slice(0, 10)),
     avg10: Math.round(avg(vals.slice(0, 10)) * 10) / 10,
     last10: vals.slice(0, 10).map((x) => x.v),
     ids: vals.slice(0, 20).map((x) => x.id), vals: vals.slice(0, 20).map((x) => x.v),
@@ -290,8 +303,8 @@ function withWithout(league, athleteId, stat, line, outList) {
     const wo = rows.filter((g) => !theirs.has(g.id)), w = rows.filter((g) => theirs.has(g.id));
     if (wo.length < 3 || w.length < 3) continue;
     const sum = (arr, k) => { const v = arr.map((g) => g[k]).filter((x) => x != null); return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null; };
-    res.push({ name: o.name, wo: { n: wo.length, hit: wo.filter((g) => g[stat] > line).length, avg: sum(wo, stat), use: usage ? sum(wo, usage) : null },
-      w: { n: w.length, hit: w.filter((g) => g[stat] > line).length, avg: sum(w, stat), use: usage ? sum(w, usage) : null } });
+    res.push({ name: o.name, wo: { n: wo.length, hit: wo.filter((g) => g[stat] > line).length, avg: sum(wo, stat), use: usage ? sum(wo, usage) : null, vals: wo.slice(0, 10).map((g) => g[stat]) },
+      w: { n: w.length, hit: w.filter((g) => g[stat] > line).length, avg: sum(w, stat), use: usage ? sum(w, usage) : null, vals: w.slice(0, 10).map((g) => g[stat]) } });
   }
   return res.sort((a, b) => Math.abs(b.wo.avg - b.w.avg) - Math.abs(a.wo.avg - a.w.avg)).slice(0, 2);
 }

@@ -241,3 +241,13 @@ body.light #slipbar .small, body.light #slipbar .slipev { color: #fff; }
 :root { --bg: #000000; --card: #0e0e10; --card2: #161618; --line: #26262a; --text: #f3f3f4; --dim: #9b9ba3;
   --amber: #ffd23f; --blue: #ff8a3d; --violet: #c79bff; }
 .tag.warn { background: rgba(255,210,63,.14); color: var(--amber); }
+
+/* Matchup / teammate splits */
+.splits { margin-top: 10px; display: grid; gap: 8px; }
+.split { background: var(--card2, #161618); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.splitnum { white-space: nowrap; text-align: right; }
+.splitnum b { font-size: 16px; }
+.mbars { display: flex; gap: 3px; align-items: flex-end; height: 46px; padding-top: 12px; margin: 4px 0 2px; box-sizing: border-box; }
+.mbars i { flex: 1; max-width: 26px; background: var(--red); border-radius: 3px 3px 0 0; position: relative; display: flex; justify-content: center; }
+.mbars i.hit { background: var(--green); }
+.mbars i b { position: absolute; top: -13px; font-size: 9px; font-style: normal; font-weight: 600; color: var(--dim); }

@@ -144,17 +144,6 @@ function propTags(p, e) {
     if (g.lines?.total) t.push(`<span class="tag">Game total ${g.lines.total}</span>`);
     if (g.lines?.spread != null && Math.abs(g.lines.spread) >= 10) t.push('<span class="tag warn">Possible blowout (starters may sit late)</span>');
   }
-  // Matchup and teammate splits: context only (small samples), never part of the ranking.
-  const small = (n) => (n < 5 ? ' · small sample' : '');
-  if (p.hits?.vsOppN >= 2) {
-    const hit = p.hits.vsOppHit ?? Math.round(p.hits.vsOpp * p.hits.vsOppN);
-    t.push(`<span class="tag ${p.hits.vsOppN >= 4 && p.hits.vsOpp >= 0.7 ? 'good' : p.hits.vsOppN >= 4 && p.hits.vsOpp <= 0.3 ? 'bad' : ''}" title="${esc((p.hits.vsOppLast || []).join(', '))}">vs ${esc(p.opp)}: over ${lineOf(p) === p.line ? '' : p.line + ' '}in ${hit}/${p.hits.vsOppN}${p.hits.vsOppAvg != null ? `, avg ${p.hits.vsOppAvg}` : ''} (this + last season${small(p.hits.vsOppN)})</span>`);
-  }
-  for (const w of p.without || []) {
-    const up = w.wo.avg > w.w.avg;
-    const use = w.wo.use != null && w.w.use != null ? ` · ${p.league === 'NHL' ? 'ice time' : 'minutes'} ${w.wo.use} vs ${w.w.use}` : '';
-    t.push(`<span class="tag ${Math.abs(w.wo.avg - w.w.avg) >= Math.max(1, 0.1 * w.w.avg) && w.wo.n >= 5 ? (up ? 'good' : 'bad') : ''}">Without ${esc(w.name)} (out today): over in ${w.wo.hit}/${w.wo.n}, avg ${w.wo.avg} · with him: ${w.w.hit}/${w.w.n}, avg ${w.w.avg}${use}${small(w.wo.n)}</span>`);
-  }
   return t.join('');
 }
 
@@ -165,6 +154,35 @@ function bars(p) {
   const max = Math.max(...vals, line) || 1;
   return `<div class="bars" title="Last ${vals.length} games, oldest to newest. Green = over ${line}">${vals
     .map((v) => `<i class="${v > line ? 'hit' : ''}" style="height:${Math.max(4, (v / max) * 100)}%" title="${v}"></i>`).join('')}</div>`;
+}
+
+// Matchup and teammate splits: compact rows with mini bars (oldest → newest, green = over the line). Context only.
+function miniBars(vals, line) {
+  const v = [...vals].reverse(), max = Math.max(...v, line) || 1;
+  return `<div class="mbars">${v.map((x) => `<i class="${x > line ? 'hit' : ''}" style="height:${Math.max(12, (x / max) * 100)}%"><b>${x}</b></i>`).join('')}</div>`;
+}
+function splitRow(label, sub, vals, line, extra) {
+  if (!vals?.length) return '';
+  const hit = vals.filter((x) => x > line).length, n = vals.length, avg = Math.round((vals.reduce((a, b) => a + b, 0) / n) * 10) / 10;
+  const r = hit / n, cls = n >= 5 ? (r >= 0.7 ? 'green' : r <= 0.3 ? 'red' : '') : '';
+  return `<div class="split"><div class="between"><b>${label}</b><div class="splitnum"><b class="${cls}">${hit}/${n}</b> <span class="small">over · avg ${avg}</span></div></div><div class="small">${sub}</div>
+    ${miniBars(vals, line)}${extra ? `<div class="small">${extra}</div>` : ''}${n < 5 ? '<div class="small amber">Small sample</div>' : ''}</div>`;
+}
+function splitsBlock(p) {
+  const line = lineOf(p);
+  let h = '';
+  if (p.hits?.vsOppLast?.length) {
+    const yrs = [...new Set((p.hits.vsOppDates || []).filter(Boolean).map((d) => d.slice(0, 4)))].sort();
+    h += splitRow(`vs ${esc(p.opp)}`, `last ${p.hits.vsOppLast.length} meeting${p.hits.vsOppLast.length > 1 ? 's' : ''}${yrs.length ? ` (${yrs[0]}${yrs.length > 1 ? '–' + yrs[yrs.length - 1] : ''})` : ''}`, p.hits.vsOppLast, line);
+  }
+  for (const w of p.without || []) {
+    const wv = w.wo.vals || [], withV = w.w.vals || [];
+    const withHit = withV.filter((x) => x > line).length;
+    const use = w.wo.use != null && w.w.use != null ? ` · ${p.league === 'NHL' ? 'ice time' : 'minutes'} ${w.wo.use} without vs ${w.w.use} with` : '';
+    h += splitRow(`Without ${esc(w.name)}`, `out today · last ${wv.length} games without him`, wv, line,
+      withV.length ? `With him: ${withHit}/${withV.length} over, avg ${Math.round((withV.reduce((a, b) => a + b, 0) / withV.length) * 10) / 10}${use}` : '');
+  }
+  return h ? `<div class="splits"><div class="small" style="margin-bottom:2px">Splits at ${line} · green = over</div>${h}</div>` : '';
 }
 
 function hitGrid(p) {
@@ -206,6 +224,7 @@ function propCard(p) {
     </div>` : ''}
     ${hitGrid(p)}
     ${bars(p)}
+    ${splitsBlock(p)}
     <div class="tags">${propTags(p, e)}</div>
     <div class="row" style="margin-top:10px;justify-content:flex-end;flex-wrap:wrap">
       <button class="mini" data-ppline="${esc(pid(p))}">PrizePicks line different?</button>

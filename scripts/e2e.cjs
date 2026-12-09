@@ -202,8 +202,8 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
       const row = pg.locator('.prow').first();
       if (await row.count()) { await row.click(); await pg.waitForTimeout(400); }
       const txt = await pg.locator('#view').innerText();
-      if (/Without .*out today/.test(txt)) note(`with/without split shown for ${wp}`); else note(`(with/without tag not visible for ${wp} in search view)`);
-      if (/vs [A-Z]{2,4}: over/.test(txt)) note('vs-opponent split shown');
+      if (/Without [\s\S]{0,60}out today/i.test(txt)) note(`with/without split shown for ${wp}`); else note(`(with/without tag not visible for ${wp} in search view)`);
+      if (/vs [A-Z]{2,4}[\s\S]{0,80}meeting/i.test(txt)) note('vs-opponent split shown');
       await pg.fill('#playerSearch', '').catch(() => {});
     }
     // + My Bets keeps a reference so the closing line can be checked later.
