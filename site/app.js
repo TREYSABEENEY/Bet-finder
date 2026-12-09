@@ -664,11 +664,42 @@ function gameCard(g) {
     </div>
   </a>`;
 }
+// ---------- Today: everything worth a look, on one screen ----------
+function viewToday() {
+  const props = starters((D.props || []).filter(inLeague).filter((p) => !p.live));
+  const best = byEdge(props).filter((p) => edgeOf(p).edge > 0);
+  const mine = new Set(myBooks());
+  const evs = (D.odds?.evs || []).filter(inLeague).filter((x) => new Date(x.start) > Date.now() && mine.has(x.book) && x.ev >= 0.02);
+  const pairs = correlated(best.slice(0, 80));
+  const moves = props.filter((p) => p.role === 'key' && p.dk.openLine != null && p.dk.openLine !== p.dk.line && Math.abs(p.dk.line - p.dk.openLine) >= Math.max(1, 0.08 * p.dk.openLine))
+    .sort((a, b) => Math.abs(b.dk.line - b.dk.openLine) / b.dk.openLine - Math.abs(a.dk.line - a.dk.openLine) / a.dk.openLine);
+  const games = (D.games || []).filter(inLeague).filter((g) => g.state !== 'post' && new Date(g.start) - Date.now() < 24 * 3600e3);
+  const R = D.record?.all;
+  const more = (goto, label) => `<button class="seeall" data-goto="${goto}">${label} ›</button>`;
+  let h = '';
+  if (!S.tipDone) h += `<div class="card tip"><b>How to use it</b><ul class="small tiplist"><li><span class="green">Green %</span> = better than PrizePicks' break-even. Top picks are ranked by edge.</li><li>Tap <b>More</b> or <b>Less</b> to add a pick to your slip. The slip shows your chance to cash.</li><li>Tap a name for hit rates, matchups and injuries. Always confirm the line before you bet.</li></ul><button class="mini" data-tipdone="1">Got it</button></div>`;
+  h += `<div class="today"><div class="tstat"><b>${games.length}</b><span>games</span></div><div class="tstat"><b class="${best.length ? 'green' : ''}">${best.length}</b><span>edge picks</span></div><div class="tstat"><b class="${evs.length ? 'green' : ''}">${evs.length}</b><span>+EV bets</span></div>${R?.picks ? `<div class="tstat" title="${R.wins}-${R.losses} since tracking began"><b class="${R.winPct >= (D.record.breakeven || 0.542) ? 'green' : 'red'}">${pct(R.winPct)}</b><span>app win rate</span></div>` : ''}</div>`;
+  h += `<div class="between hrow"><h2>Top picks</h2>${best.length > 5 ? more('best', `All ${best.length}`) : ''}</div>`;
+  h += rows(best.slice(0, 5), { showGame: true }) || '<div class="empty">No picks above break-even yet. Props usually post in the morning on game days.</div>';
+  if (evs.length) {
+    h += `<div class="between hrow"><h2>Best bets at your sportsbooks</h2>${evs.length > 3 ? more('odds:+EV', `All ${evs.length}`) : ''}</div>`;
+    h += evs.slice(0, 3).map(evCard).join('');
+  }
+  if (pairs.length) {
+    h += `<div class="between hrow"><h2>Best combo</h2>${pairs.length > 1 ? more('best:Pairs', `All ${pairs.length}`) : ''}</div>` + pairCard(pairs[0]);
+  }
+  if (moves.length) {
+    h += `<div class="between hrow"><h2>Big line moves today</h2></div><div class="small" style="margin:-4px 2px 6px">DraftKings moved these since this morning. Money is coming in on one side.</div>` + rows(moves.slice(0, 3), { showGame: true });
+  }
+  h += `<div style="text-align:center;margin:10px 0 4px"><button class="mini" data-share="1">Share Bet Finder with a friend</button></div>`;
+  return h;
+}
+
 function viewGames() {
   const all = (D.games || []).filter(inLeague);
   const live = all.filter((g) => g.state === 'in').sort((a, b) => new Date(a.start) - new Date(b.start));
   const upcoming = all.filter((g) => g.state === 'pre').sort((a, b) => new Date(a.start) - new Date(b.start));
-  let h = '';
+  let h = viewToday();
   const favProps = byEdge((D.props || []).filter(inLeague).filter((p) => isFav(p) && available(p)));
   if (favProps.length) {
     const seen = new Set(); const firstEach = favProps.filter((p) => !seen.has(favKey(p)) && seen.add(favKey(p)));
@@ -1026,6 +1057,9 @@ $('#view').addEventListener('click', (e) => {
   if (fv) { e.preventDefault(); e.stopPropagation(); const k = fv.dataset.fav; favs.has(k) ? favs.delete(k) : favs.add(k); saveFavs(); render(); return; }
   const qb = e.target.closest('[data-q]'); if (qb) { playerQuery = qb.dataset.q; render(); return; }
   const gs = e.target.closest('[data-gsec]'); if (gs) { gameSection = gs.dataset.gsec; render(); return; }
+  const go = e.target.closest('[data-goto]'); if (go) { const [tab, sub] = go.dataset.goto.split(':'); S.tab = tab; if (tab === 'odds' && sub) oddsSec = sub; if (tab === 'best' && sub) bestCat = sub; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); return; }
+  const sh = e.target.closest('[data-share]'); if (sh) { const url = location.origin + location.pathname; if (navigator.share) navigator.share({ title: 'Bet Finder', text: 'Daily PrizePicks and sportsbook edges', url }).catch(() => {}); else navigator.clipboard?.writeText(url).then(() => alertSoft('Link copied')); return; }
+  const tip = e.target.closest('[data-tipdone]'); if (tip) { S.tipDone = 1; saveSettings(); render(); return; }
   const bc = e.target.closest('[data-bcat]'); if (bc) { bestCat = bc.dataset.bcat; render(); return; }
   const os = e.target.closest('[data-osec]'); if (os) { oddsSec = os.dataset.osec; render(); return; }
   const ok = e.target.closest('[data-okind]'); if (ok) { oddsKind = ok.dataset.okind; render(); return; }

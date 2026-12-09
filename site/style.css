@@ -251,3 +251,14 @@ body.light #slipbar .small, body.light #slipbar .slipev { color: #fff; }
 .mbars i { flex: 1; max-width: 26px; background: var(--red); border-radius: 3px 3px 0 0; position: relative; display: flex; justify-content: center; }
 .mbars i.hit { background: var(--green); }
 .mbars i b { position: absolute; top: -13px; font-size: 9px; font-style: normal; font-weight: 600; color: var(--dim); }
+
+/* Today home panel */
+.today { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; margin: 4px 0 6px; }
+.tiplist { margin: 6px 0 8px; padding-left: 18px; } .tiplist li { margin: 2px 0; }
+.tstat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; text-align: center; }
+.tstat b { font-size: 20px; line-height: 1.15; }
+.tstat span { font-size: 11px; color: var(--dim); white-space: nowrap; }
+.hrow { align-items: baseline; margin-top: 6px; }
+.hrow h2 { margin-bottom: 6px; }
+.seeall { background: none; border: 0; color: var(--accent); font-weight: 700; font-size: 14px; padding: 4px 2px; cursor: pointer; }
+.tip { border-color: var(--accent); }

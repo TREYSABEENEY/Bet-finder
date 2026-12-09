@@ -224,6 +224,12 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     }
   }
 
+  // ---- Today panel on the home screen ----
+  await tap('#tabs [data-tab="games"]', 'games');
+  { const txt = await pg.locator('#view').innerText(); if (!/top picks/i.test(txt)) bad('Today panel (Top picks) missing on home'); else note('Today panel shown'); }
+  if (await pg.locator('[data-tipdone]').count()) { await tap('[data-tipdone]', 'tip got it'); if (await pg.locator('[data-tipdone]').count()) bad('how-to card did not close'); }
+  if (await pg.locator('.seeall').count()) { await tap('.seeall', 'see all'); note('see-all link works'); await tap('#tabs [data-tab="games"]', 'games'); }
+
   // ---- favorites ----
   await tap('#tabs [data-tab="best"]', 'best');
   if (await tap('.prow .star', 'favorite')) {
