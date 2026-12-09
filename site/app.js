@@ -438,6 +438,7 @@ function learnCard() {
   let h = `<h3>Getting smarter</h3><div class="card learn">`;
   h += `<div class="small">Every pick the app makes is saved with the reasons behind it, graded after the game, and checked against the closing line. Once a day it re-learns which reasons actually win and adjusts its chances a little. It shrinks small samples toward "no effect", caps each change at 3 points, and switches itself off if the learned chances test worse than the plain market on recent picks.</div>`;
   h += `<div class="between" style="margin-top:10px"><b>${L.graded} graded picks</b><span class="tag ${L.active ? 'good' : ''}">${L.active ? 'Learning on' : need ? `On at ${L.minGraded}` : 'Paused'}</span></div>`;
+  if (L.withSignals != null && L.withSignals < L.graded) h += `<div class="small">${L.graded - L.withSignals} older picks were graded before reasons were saved, so they only check whether the chances are honest. ${L.withSignals} have full reasons.</div>`;
   if (need) h += `<div class="meter2" style="margin-top:6px"><i class="pub" style="width:${bar}%"></i></div><div class="small">${need} more graded picks until it starts adjusting. Until then it shows plain market chances and just keeps score.</div>`;
   else if (!L.active && L.offReason) h += `<div class="small">Paused: ${esc(L.offReason)}. It keeps learning and re-checks every day.</div>`;
   if (L.check) h += `<div class="small" style="margin-top:4px">Accuracy test on the newest ${L.check.tested} picks (lower is better): market ${L.check.brierMarket} · learned ${L.check.brierLearned}</div>`;

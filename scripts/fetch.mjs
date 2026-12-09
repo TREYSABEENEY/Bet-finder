@@ -484,7 +484,7 @@ for (const [k, list] of byPlayer) {
 }
 
 // ---------------- Self-learning: refit once a day from the graded history, then adjust today's chances ----------------
-if (!learnModel || learnModel.day !== dayKey) {
+if (!learnModel || learnModel.day !== dayKey || (learnModel.graded < 50 && Object.keys(learnArchive).length >= 50)) {
   learnModel = { ...fitLearning(Object.values(learnArchive), now), day: dayKey };
   console.log(`Learning refit: ${learnModel.graded} graded picks, active=${learnModel.active}`, JSON.stringify(learnModel.weights), learnModel.check ? JSON.stringify(learnModel.check) : '');
 }
@@ -589,9 +589,9 @@ for (const [id, k] of Object.entries(picks)) {
   }
 }
 for (const [id, k] of Object.entries(picks)) {
-  if (!k.sig || !k.result || !['win', 'loss'].includes(k.result.outcome) || learnArchive[id]) continue;
+  if (!k.result || !['win', 'loss'].includes(k.result.outcome) || learnArchive[id]) continue;
   const started = now > new Date(k.start) && k.close?.prob != null && k.close.t !== k.t;
-  learnArchive[id] = { start: k.start, league: k.league, stat: k.stat, side: k.side, src: k.src, p: k.prob, adj: k.adj ?? 0, sig: k.sig,
+  learnArchive[id] = { start: k.start, league: k.league, stat: k.stat, side: k.side, src: k.src, p: k.prob, adj: k.adj ?? 0, sig: k.sig || null,
     y: k.result.outcome === 'win' ? 1 : 0, clv: started ? round(k.close.prob - k.prob) : null };
 }
 for (const [id, r] of Object.entries(learnArchive)) if (now - new Date(r.start) > 730 * 24 * HOUR) delete learnArchive[id];

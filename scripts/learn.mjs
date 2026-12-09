@@ -120,17 +120,21 @@ const brier = (rows, f) => rows.reduce((s, r) => s + (f(r) - r.y) ** 2, 0) / row
 
 // archive: [{ t, start, league, stat, side, p, sig, y (1 win / 0 loss), clv (close.prob - p, or null) }]
 export function fit(archive, now = new Date()) {
-  const rows = archive.filter((r) => r.y === 0 || r.y === 1).filter((r) => Array.isArray(r.sig));
+  // Picks graded before signals were saved still count for calibration (are 58% picks really 58%?), not for signal weights.
+  const rows = archive.filter((r) => r.y === 0 || r.y === 1).map((r) => (Array.isArray(r.sig) ? r : { ...r, sig: [], partial: true }));
   const n = rows.length;
-  const out = { at: now.toISOString(), graded: n, minGraded: MIN_GRADED, minSignal: MIN_SIGNAL, active: n >= MIN_GRADED, cal: null, weights: {}, signals: [], buckets: [] };
+  const withSignals = rows.filter((r) => !r.partial).length;
+  const out = { at: now.toISOString(), graded: n, withSignals, minGraded: MIN_GRADED, minSignal: MIN_SIGNAL, active: n >= MIN_GRADED, cal: null, weights: {}, signals: [], buckets: [] };
   // Calibration table (always shown, even before learning turns on).
   for (const [lo, hi] of [[0.5, 0.55], [0.55, 0.58], [0.58, 0.62], [0.62, 1]]) {
     const b = rows.filter((r) => r.p >= lo && r.p < hi);
     if (b.length) out.buckets.push({ range: hi === 1 ? `${Math.round(lo * 100)}%+` : `${Math.round(lo * 100)}–${Math.round(hi * 100)}%`, n: b.length, said: r3(b.reduce((s, r) => s + r.p, 0) / b.length), hit: r3(b.reduce((s, r) => s + r.y, 0) / b.length) });
   }
   const keys = Object.keys(SIGNALS);
-  const core = (rs) => {
-    const cal = fitCalibration(rs);
+  const core = (all) => {
+    const cal = fitCalibration(all);
+    const rs = all.filter((r) => !r.partial);
+    if (rs.length < 100) return { cal, weights: {} };
     const wO = ridge(rs, keys, (r) => r.y - calibrate(cal, r.p), RIDGE_OUTCOME);
     const clvRows = rs.filter((r) => r.clv != null);
     // CLV is centered: the overall level is the calibration's job, here we only want which signals beat the close more.
