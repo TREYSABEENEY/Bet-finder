@@ -1,6 +1,6 @@
 # Betting principles: what long-term winners actually do
 
-Researched December 8, 2026 for Trey's Bet Finder project. This is the project's permanent reference: any future thread working on picks, sizing or the app should read it first.
+Researched December 8 to 9, 2026 for Trey's Bet Finder project. This is the project's permanent reference: any future thread working on picks, sizing or the app should read it first.
 
 Sources are listed at the bottom. Advice came only from professional bettors, oddsmakers, quant/academic research and the math itself. Touts and pick-sellers were ignored on purpose, and affiliate sites were used only for math that can be checked.
 
@@ -190,6 +190,117 @@ Added December 8, 2026 after a second round of research.
 
 ---
 
+## 10. Pricing math, deeper (props and game lines)
+
+Added December 9, 2026 in the third research pass.
+
+### Devig methods, and why the simple one misleads on longshots
+
+- **Simple (multiplicative):** scale both sides so they add to 100%. Fine when both sides are near -110.
+- **Power method:** find the exponent k so that (implied A)^k + (implied B)^k = 1. It takes more of the book's cut from the longshot side, which matches reality.
+- **Why it matters:** bettors overpay for longshots (the "favorite-longshot bias"). A study of about 36,600 college and pro basketball and football games found moneyline bets on the biggest underdogs lost about 22.6% on average while the biggest favorites lost only about 0.5%. Spread bets showed no such pattern. So the simple method makes underdogs look fairer than they are, and creates fake "+EV" longshots.
+- Rule: use the power method (or Shin's method) for any market where one side is longer than about +150, and for all moneylines.
+
+### Skip markets with a big cut
+
+- Add up both sides' implied chances. The amount over 100% is the hold.
+- Main game lines are about 4 to 5%. Props are often 7 to 10%+. The bigger the hold, the less reliable the devigged "fair" price is, and the harder it is to win.
+- Pros pass on high-hold markets unless the edge is obvious, and line shop them hardest.
+
+### Choose the right shape for the stat
+
+- To move a fair price from one line to another (e.g., the book has 24.5 and PrizePicks has 23.5), you need an assumption about how the stat is spread out.
+- **Low counts** (3-pointers, blocks, steals, NHL shots, goals, points, assists, TDs, strikeouts): use a **Poisson** or negative binomial shape. A bell curve is wrong here and gets the tails badly wrong.
+- **Yardage:** skewed right (can't go below 0, can go way over). Use a skewed shape such as log-normal.
+- **Points, rebounds, PRA in the NBA:** a bell curve is close enough near the middle.
+- Shape errors are worst on alternate lines and Demons/Goblins, far from the main line. Prefer real prices at the exact line when any book has one.
+- **Whole-number lines can push** (a refund at a book, a "removed pick" on PrizePicks that shrinks the entry). Count the push chance, don't treat it as a loss or a win.
+
+### Weight books by how sharp they are
+
+- Game lines: Pinnacle and Circa are the reference. Use Pinnacle alone only if its price is fresh. A Pinnacle line that hasn't updated after news is not "sharp," it's stale.
+- Props: no single book is sharp. Blend several, weighting FanDuel, Caesars and Pinnacle more and DraftKings less (DraftKings ranked weakest on prop accuracy in the 12,600-prop study).
+- When books disagree a lot with each other, the true price is uncertain. Shrink the edge or skip.
+
+### PrizePicks Demons and Goblins
+
+- A **Demon** is a harder line (higher) that pays more. A **Goblin** is an easier line that pays less. Payouts vary by entry, so read the payout on your entry screen.
+- Quick check from Stokastic: if a Demon keeps only 76% of the standard pick's win chance (e.g., 55% falls to 42%), it needs at least a 1.31x payout boost to be worth it. A Goblin that raises the win chance by 29% can give up at most about 22.5% of payout.
+- Price them with the sportsbooks' **alternate lines** when they exist, not by stretching the main line.
+
+### Sample size and regression to the mean
+
+- Small samples lie. Baseball research (FanGraphs) finds a hitter's strikeout rate needs about 60 plate appearances to mean much, and home-run rate about 170. Shooting percentages and touchdowns need far more than a few games.
+- Stable stats: minutes, shot attempts, targets, routes, ice time, usage. Noisy stats: shooting percentage, touchdowns, goals, fumbles, last-5 hit rates.
+- Build opinions from stable inputs (playing time × rate) and let noisy results move you only a little. Peabody treats things like fumble recoveries as pure luck.
+- Last-10 hit rates on a line are context, not evidence. "8 of 10" can happen easily by chance for a true 60% player.
+
+### Timing and news
+
+- **NBA injury reports (rule updated December 2025):** teams must resubmit on game days, between 8 and 10 a.m. for games at 5 p.m. or earlier, and between 11 a.m. and 1 p.m. for later games (not on the second night of a back-to-back). The 5 p.m. day-before report is also published. Lineups are confirmed about 30 minutes before tip.
+- A starter being ruled out can move a backup's true chance on a prop by 5 to 10 percentage points.
+- After big news, lines often overshoot and settle partway back. One pro bettor's method: estimate each player's worth in points from how the spread moved, and fade moves that look too big.
+- You usually can't beat the books to news. The edge is in the props and pick'em lines that update **after** the main markets have already moved.
+
+---
+
+## 11. Game lines (spreads, totals, moneylines)
+
+### What wins on game lines
+
+- Game lines (especially NFL and NBA sides) are the most efficient markets in betting. The NBER study of about 117,000 games found that blind strategies (favorites, home teams, overs, fading momentum) are roughly break-even or worse after the cut.
+- So the winning approach is the same as props: **compare prices to the sharpest market, shop every line, and bet early when you have a real reason.** Picking teams without a price edge loses long term.
+- Beating the close matters even more here, because closing game lines are very accurate.
+
+### NFL key numbers
+
+- Games end by exactly 3 points about 15% of the time and by 7 points about 9% of the time. Then 10, 6, 14 and 4 matter.
+- **The half point around 3 is the most valuable in betting.** Favorites of exactly -3 went 47.6% against the spread since 2003. Buying to -2.5 raised that to 52.4%. Books charge about 25 cents (-110 to -135) for it, so it's often still not worth buying, but **getting +3 instead of +2.5 for free (by shopping) is huge**.
+- Never treat every half point as equal. +3 vs +2.5 and +7 vs +6.5 matter; +5 vs +4.5 barely does.
+- NFL totals have key numbers too (commonly cited: 41, 43, 44, 37 and 47), but they're much weaker than 3 and 7 on spreads. Check current data before paying for them.
+
+### Teasers (NFL only, done carefully)
+
+- A 6-point teaser moves two spreads by 6 points each. They work only when the 6 points cross both 3 and 7.
+- The updated "Wong teaser" rules (Covers): tease favorites of -7.5 to -8.5 down to -1.5 to -2.5, or underdogs of +1.5 to +2.5 up to +7.5 to +8.5. Totals of 49 or less. Road teams did 3 to 4.5% better than home teams.
+- Books know this. They price teasers shorter (-120 or worse) and some count ties as losses. At -120, each leg needs to win about 73.9%. Only bet teasers at -120 or better, and only legs that fit the rules.
+
+### Moneylines
+
+- Underdogs are overbet by casual bettors, so big underdogs are the worst value on average.
+- Use the power devig method on moneylines. Line shop: moneylines vary more between books than spreads.
+
+### Derivative markets
+
+- First half, quarters, team totals and alternate lines are usually priced off the full-game line with a formula. They get less betting action and update more slowly.
+- When the full-game line moves on news and the derivative hasn't moved yet, that's an edge.
+- Same rule as props: compare the derivative to what the full-game market implies.
+
+### NBA and NHL game lines
+
+- NBA: star availability drives everything. A late scratch moves a spread several points. Back-to-backs and rest matter. Totals react to pace, referees and injuries.
+- NHL: moneylines and totals around 5.5 and 6.5. The confirmed starting goalie is the single biggest factor; backups often start the second night of back-to-backs.
+
+### Line moves: what they mean
+
+- A move against the side most bettors are on usually means sharp money. A move with news is the market being correct.
+- Moves from "momentum" (a hot team) partly reverse: about half of NBA spread and total moves from recent form reversed by the final result in the NBER study. Edge is small, usually under the cut alone, so use it only to confirm.
+
+---
+
+## 12. A profitable bettor's daily routine
+
+1. **Morning:** check the injury reports and news. Note who is out, questionable or returning.
+2. **Re-price:** for anything affected, figure out who gains minutes, targets or ice time.
+3. **Scan prices:** compare PrizePicks and your sportsbooks to the sharp/consensus fair price. Look for stale lines, especially after news.
+4. **Filter:** only picks above about 55% (PrizePicks) or +2% EV or better (sportsbooks), with several books agreeing. Pass on high-hold markets.
+5. **Size:** quarter-Kelly or 1 to 2 units. Cap the whole day at about 5% of the bankroll.
+6. **Before lock:** re-check lineups and goalies. Cancel anything where the news changed.
+7. **After:** log the price taken, the closing price and the result. Review CLV weekly, results monthly or quarterly.
+8. **Never:** chase losses, bet because a game is on, or follow touts.
+
+---
+
 ## Ideas to improve the Bet Finder app
 
 These are suggestions only. Nothing in the app was changed in this research.
@@ -217,6 +328,22 @@ Player props ideas (added after the props deep dive):
 18. **"Line age" stamp** on each PrizePicks pick: how long since the book line moved vs PrizePicks. Old PrizePicks lines next to fresh book moves are the best spots.
 19. **Same-game pair warnings** in the slip builder for negatively linked picks (two teammates' overs on the same stat).
 
+Ranking improvements from the third research pass (December 9, 2026). Already in the app as of this date: multi-book prop consensus, CLV tracking, stale PrizePicks line detection, goalie checks, blowout tag, teammates-out list, quarter-Kelly on +EV bets, same-line-only comparisons for +EV.
+
+20. **Power devig for lopsided markets.** `devig()` in `scripts/lib.mjs` is multiplicative everywhere, including moneylines in `scripts/ev.mjs`. Switch to the power method when either side is longer than +150 (or for all moneylines). This removes fake +EV on longshot underdogs.
+21. **Poisson for low-count props.** `overProbAtLine()` uses a bell curve for every stat. For lines of 4.5 or less on count stats (threes, blocks, steals, NHL shots/points/goals, TDs), fit a Poisson to the fair chance at the book line and read off the other line. Use a skewed shape for yardage.
+22. **Count pushes on whole-number lines** instead of splitting them into over/under.
+23. **Weight prop books by sharpness** in `consensus()`: e.g., Pinnacle 2, FanDuel 1.5, Caesars 1.5, others 1, DraftKings 0.75, instead of equal weights.
+24. **Confidence-adjusted ranking.** Rank by edge × confidence, where confidence rises with the number of books and falls with how much they disagree. Only call a pick "strong" when at least 2 books besides DraftKings agree it clears break-even.
+25. **Hold filter.** Skip or flag markets where the book's hold is above about 8% (props) or 6% (game lines); the fair price is unreliable there.
+26. **Fresh-sharp check for +EV.** Only use Pinnacle as the fair price if its last update is close in time to the book being compared; otherwise use the consensus. Stale sharp lines create fake +EV.
+27. **Key-number flags on NFL spreads.** Highlight when a book offers +3 or +7 (or -2.5 / -6.5) while the consensus is on the other side of the key number. Show this as the biggest line-shopping win.
+28. **Wong teaser finder (NFL).** List legs that fit the rules (road, total 49 or less, crossing 3 and 7) and show the best teaser price; warn if worse than -120.
+29. **Derivative lag.** When a full-game spread or total moves on news, flag first-half and team totals that haven't moved yet.
+30. **News windows.** Schedule extra refreshes around the NBA game-day injury report windows (8 to 10 a.m. and 11 a.m. to 1 p.m. local) and 30 minutes before tip, when props lag the most.
+31. **Hot/cold streak section:** label it "context, not an edge" and show the fair chance next to each streak so it isn't read as a pick.
+32. **Self-tuning with CLV.** After about 100 tracked picks in a category (sport × stat × source), hide categories whose average CLV is negative.
+
 ---
 
 ## Sources
@@ -237,4 +364,13 @@ Player props ideas (added after the props deep dive):
 - NBA projections from minutes, OddsShopper (method only): https://www.oddsshopper.com/articles/betting-101/how-to-make-your-own-nba-projections
 - NHL prop tips, Covers: https://www.covers.com/nhl/prop-betting-tips
 - NHL prop metrics (time on ice, xGF/60, goalies), FantasySP: https://fantasysp.com/news/nhl/2950360/sports-betting-101-key-metrics--strategies-for-nhl-player-props
+- Favorite-longshot bias in moneylines vs spreads (about 36,600 games): https://conference.nber.org/conf_papers/f144718.pdf
+- NFL half points and key numbers, Action Network: https://www.actionnetwork.com/nfl/nfl-betting-half-point-spreads
+- Wong teaser strategy, Covers: https://www.covers.com/nfl/teaser-strategy
+- Demons and Goblins math, Stokastic: https://www.stokastic.com/articles/dfs-strategy/what-are-demons-and-goblins-at-prizepicks
+- PrizePicks value workflow, Stokastic: https://www.stokastic.com/articles/dfs-strategy/how-to-find-value-on-prizepicks
+- Parametric vs simulation prop models, OpticOdds: https://opticodds.com/blog/probability-paths-in-player-prop-modeling
+- Sample size, FanGraphs: https://library.fangraphs.com/principles/sample-size
+- NBA injury reporting rule change (December 2025): https://www.clickondetroit.com/sports/2025/12/19/nba-tweaks-its-injury-reporting-rules-still-wants-changes-to-prop-betting/
+- Valuing injury news from line moves: https://fiddlespicks.substack.com/p/navigating-nba-injury-news-with-an
 - Break-even per pick computed from the official payouts assuming independent picks.
