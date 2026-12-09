@@ -1,13 +1,13 @@
-const d = await (await fetch('https://treysabeeney.github.io/Bet-finder/data/latest.json?t=' + Date.now())).json();
-for (const g of d.games.filter((g) => ['UCL', 'LALIGA'].includes(g.league))) console.log(g.league, g.id, g.away.abbr, '@', g.home.abbr, g.away.name, '@', g.home.name, g.start, g.state, JSON.stringify(g.lines));
-const key = process.env.ODDS_API_KEY;
-for (const sk of ['soccer_uefa_champs_league', 'soccer_spain_la_liga']) {
-  const r = await fetch(`https://api.the-odds-api.com/v4/sports/${sk}/events?apiKey=${key}`); // events list is free
-  const ev = await r.json();
-  for (const e of ev.slice(0, 12)) console.log(sk, e.away_team, '@', e.home_team, e.commence_time);
-}
-// ESPN direct for FEN/LAS
-for (const lg of ['uefa.champions', 'esp.1']) {
-  const sb = await (await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg}/scoreboard`)).json();
-  for (const e of sb.events) console.log('ESPN', lg, e.id, e.shortName, e.date, e.status.type.state, JSON.stringify((e.competitions[0].odds || [])[0]?.moneyline || null).slice(0, 300));
-}
+const O = { Origin: 'https://treysabeeney.github.io' };
+const sb = await (await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard')).json();
+const ev = sb.events.find((e) => e.status.type.state === 'in') || sb.events[0];
+const urls = [
+  `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${ev.id}&_=1`,
+  `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${ev.id}`,
+  `https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${ev.id}`,
+  `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?_=1`,
+  `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard/${ev.id}`,
+  `https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/${ev.id}/competitions/${ev.id}/odds?_=1`,
+  `https://cdn.espn.com/core/nba/game?xhr=1&gameId=${ev.id}`,
+];
+for (const u of urls) { const r = await fetch(u, { headers: O }); console.log(r.status, 'ACAO=', r.headers.get('access-control-allow-origin'), 'age', r.headers.get('age'), r.headers.get('cache-control'), u); }
