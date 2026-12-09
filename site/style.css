@@ -271,3 +271,8 @@ body.light #slipbar .small, body.light #slipbar .slipev { color: #fff; }
 .subchips button { padding: 5px 11px; font-size: 12.5px; min-height: 32px; }
 .subchips button.on { background: var(--accent); border-color: var(--accent); color: #04140c; }
 .subchips[hidden] { display: none; }
+
+.warncard { background: #1a1408; border: 1px solid var(--amber); border-radius: 12px; padding: 12px 14px; margin: 8px 0; }
+.warncard > b { color: var(--amber); }
+.warncard .tiplist { margin: 8px 0 4px; padding-left: 18px; }
+body.light .warncard { background: #fff7e6; }

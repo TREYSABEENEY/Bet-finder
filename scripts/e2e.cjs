@@ -42,15 +42,20 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
       if (!g.home?.abbr || !g.away?.abbr) out.issues.push(`game ${g.id} missing team`);
     }
     const ids = new Set(D.games.map((g) => g.id));
-    let noGame = 0, badFair = 0, badOdds = 0;
+    let noGame = 0, badFair = 0, badOdds = 0, unpriced = 0;
     for (const p of D.props) {
       if (!ids.has(p.gameId)) noGame++;
       if (p.fairOver != null && (p.fairOver <= 0 || p.fairOver >= 1)) badFair++;
-      if (p.dk && (p.dk.over == null || p.dk.under == null) && new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3) badOdds++; // later games: DK posts lines before prices
+      // A game where DraftKings priced some props but not others is a bug. A game with lines but no prices at all
+      // just hasn't been priced yet (DraftKings posts lines first), so that's only a note.
+      const soon = new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3;
+      const gamePriced = D.props.some((q) => q.gameId === p.gameId && q.dk?.over != null);
+      if (p.dk && (p.dk.over == null || p.dk.under == null) && soon) { if (gamePriced) badOdds++; else unpriced++; }
     }
     if (noGame) out.issues.push(`${noGame} props point to a game that isn't listed`);
     if (badFair) out.issues.push(`${badFair} props with impossible fair chance`);
     if (badOdds) out.issues.push(`${badOdds} props missing DraftKings odds`);
+    if (unpriced) console.log(`note: ${unpriced} props on games DraftKings hasn't priced yet`);
     const O = D.odds || {};
     out.evs = (O.evs || []).length; out.arbs = (O.arbs || []).length; out.screen = (O.screen || []).length;
     for (const e of O.evs || []) if (!(e.ev > 0 && e.ev < 0.25) || e.fairP <= 0 || e.fairP >= 1) out.issues.push(`odd +EV row ${JSON.stringify(e).slice(0, 120)}`);
