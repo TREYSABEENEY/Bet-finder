@@ -182,7 +182,8 @@ async function soccerLeague(lg) {
     }
   });
   // Player props (one-way DraftKings prices, see sources.mjs) for matches in the next ~36 hours.
-  const soc = await espnDraftKingsSoccerProps(lg, lgGames.filter((g) => g.state !== 'post' && new Date(g.start) - now < 36 * HOUR).map((g) => g.id));
+  // Pregame only: live soccer prices move by the minute and the app can't refresh one-way prices live.
+  const soc = await espnDraftKingsSoccerProps(lg, lgGames.filter((g) => g.state === 'pre' && new Date(g.start) - now < 36 * HOUR).map((g) => g.id));
   dkProps.push(...soc.props);
   // Odds screen for soccer only when credits are left over after the main sports' needs.
   const active = lgGames.some((g) => g.state === 'pre' && new Date(g.start) - now < 30 * HOUR);
