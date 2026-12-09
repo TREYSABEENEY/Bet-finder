@@ -25,7 +25,8 @@ else {
     finishedGame: D.props.filter((p) => gm.get(p.gameId)?.state === 'post').length,
     noGame: D.props.filter((p) => !gm.get(p.gameId)).length,
     // Only games in the next 36 hours: DraftKings posts lines for later games (e.g. Sunday NFL) before it posts prices.
-    oddsMissing: D.props.filter((p) => (p.dk.over == null || p.dk.under == null) && new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3).length,
+    // Not counted: soccer estimates (one-way prices) and games DraftKings hasn't priced at all yet (lines first, prices later).
+    oddsMissing: D.props.filter((p) => !p.est && D.props.some((q) => q.gameId === p.gameId && q.dk?.over != null) && (p.dk.over == null || p.dk.under == null) && new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3).length,
   };
   const dupKeys = new Set(); let dups = 0;
   for (const p of D.props) { const k = `${p.league}|${p.athleteId}|${p.stat}|${p.gameId}`; if (dupKeys.has(k)) dups++; dupKeys.add(k); }
@@ -34,7 +35,7 @@ else {
   const roles = D.props.reduce((a, p) => ((a[`${p.league} ${p.role}`] = (a[`${p.league} ${p.role}`] || 0) + 1), a), {});
   out('Roles:', JSON.stringify(roles));
   // Vig check: DK two-way markets should carry roughly 4-10% hold.
-  const holds = D.props.filter((p) => p.dk.over != null && p.dk.under != null).map((p) => { const a = (o) => (o > 0 ? 100 / (o + 100) : -o / (-o + 100)); return a(p.dk.over) + a(p.dk.under) - 1; });
+  const holds = D.props.filter((p) => !p.est && p.dk.over != null && p.dk.under != null).map((p) => { const a = (o) => (o > 0 ? 100 / (o + 100) : -o / (-o + 100)); return a(p.dk.over) + a(p.dk.under) - 1; });
   const weird = holds.filter((h) => h < 0 || h > 0.15).length;
   out(`DraftKings hold per prop: median ${(holds.sort((a, b) => a - b)[Math.floor(holds.length / 2)] * 100).toFixed(1)}%, outside 0-15%: ${weird}`);
 }

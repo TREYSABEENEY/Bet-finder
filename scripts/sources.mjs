@@ -202,9 +202,51 @@ export async function espnDraftKingsProps(league, gameIds) {
   return { props, unknownStats: [...unknownStats] };
 }
 
+// ---------------- Soccer player props (DraftKings via ESPN) ----------------
+// DraftKings only prices soccer props one way: "2+ shots" at +120, "Anytime goalscorer" at +340, with no "under" price.
+// For each player and stat we take the rung closest to a coin flip (like the lines PrizePicks posts) and call it
+// Over (N - 0.5). Without the other side the book's cut can't be removed exactly, so the fair chance is an
+// ESTIMATE: the price's chance minus a typical one-way DraftKings cut. These are marked est and never ranked as STRONG.
+export const SOCCER_PROP_TYPES = { 'Shots Milestones': 'shots', 'Shots on Target Milestones': 'sot', 'Assists Milestones': 'soc_ast', 'Anytime Goalscorer': 'goals', 'Goalkeeper Saves Milestones': 'saves' };
+export const ONE_WAY_CUT = 0.07;
+export async function espnDraftKingsSoccerProps(league, gameIds) {
+  const props = [];
+  await pool(gameIds, 4, async (gid) => {
+    const items = [];
+    for (let page = 1; page <= 4; page++) {
+      const j = await getJSON(`https://sports.core.api.espn.com/v2/sports/${SPORT_PATH[league]}/events/${gid}/competitions/${gid}/odds/100/propBets?limit=1000&page=${page}`,
+        { name: `DraftKings props via ESPN ${league}` });
+      if (!j) break;
+      items.push(...(j.items || []));
+      if (page >= (j.pageCount || 1)) break;
+    }
+    const groups = new Map();
+    for (const it of items) {
+      const code = SOCCER_PROP_TYPES[it.type?.name];
+      const aid = it.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1];
+      const price = parseAmerican(it.current?.over?.american ?? it.current?.over?.alternateDisplayValue);
+      if (!code || !aid || price == null) continue;
+      const n = code === 'goals' ? 1 : Number(it.current?.target?.value);
+      if (!Number.isFinite(n) || n < 1) continue;
+      const k = `${aid}|${code}`;
+      (groups.get(k) || groups.set(k, []).get(k)).push({ n, price, updated: it.lastUpdated });
+    }
+    const impl = (o) => (o > 0 ? 100 / (o + 100) : -o / (-o + 100));
+    for (const [k, rungs] of groups) {
+      const [aid, code] = k.split('|');
+      const best = rungs.reduce((a, b) => (Math.abs(impl(b.price) - 0.5) < Math.abs(impl(a.price) - 0.5) ? b : a));
+      const fair = Math.max(0.01, Math.min(0.97, impl(best.price) * (1 - ONE_WAY_CUT)));
+      props.push({ league, gameId: String(gid), athleteId: aid, stat: code, line: best.n - 0.5, over: best.price, under: null,
+        fairOver: fair, openLine: null, openFairOver: null, updated: best.updated, est: true,
+        ladder: rungs.sort((a, b) => a.n - b.n).map((r) => ({ n: r.n, odds: r.price })) });
+    }
+  });
+  return { props };
+}
+
 export async function espnAthleteName(league, id) {
   const j = await getJSON(`https://sports.core.api.espn.com/v2/sports/${SPORT_PATH[league]}/athletes/${id}`);
-  return j ? { name: j.displayName, team: null } : null;
+  return j ? { name: j.displayName, team: null, teamId: j.team?.$ref?.match(/teams\/(\d+)/)?.[1] || null } : null;
 }
 
 // ---------------- PrizePicks lines, via The Odds API (official API, costs 1 credit per game per market) ----------------
@@ -385,7 +427,8 @@ const LOG_COLS = {
   rush_yds: [['rushingYards']], rush_att: [['rushingAttempts']], rec_yds: [['receivingYards']], rec: [['receptions']],
   rush_rec_yds: [['rushingYards'], ['receivingYards']],
   min: [['minutes']], toi: [['timeOnIce', 'avgTimeOnIce', 'toi', 'timeOnIcePerGame']],
-  sog: [['shotsTotal', 'shots', 'shotsOnGoal']], saves: [['saves']], goals: [['goals']], hits: [['hits']], nhl_blk: [['blockedShots']],
+  sog: [['shotsTotal', 'shots', 'shotsOnGoal']], saves: [['saves', 'goalkeeperSaves']], goals: [['goals', 'totalGoals']],
+  shots: [['totalShots']], sot: [['shotsOnTarget']], soc_ast: [['goalAssists']], hits: [['hits']], nhl_blk: [['blockedShots']],
 };
 
 export async function espnGameLog(league, athleteId, { season = null, max = 20 } = {}) {

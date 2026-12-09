@@ -50,7 +50,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
       // just hasn't been priced yet (DraftKings posts lines first), so that's only a note.
       const soon = new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3;
       const gamePriced = D.props.some((q) => q.gameId === p.gameId && q.dk?.over != null);
-      if (p.dk && (p.dk.over == null || p.dk.under == null) && soon) { if (gamePriced) badOdds++; else unpriced++; }
+      if (p.dk && !p.est && (p.dk.over == null || p.dk.under == null) && soon) { if (gamePriced) badOdds++; else unpriced++; }
     }
     if (noGame) out.issues.push(`${noGame} props point to a game that isn't listed`);
     if (badFair) out.issues.push(`${badFair} props with impossible fair chance`);

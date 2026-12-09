@@ -215,7 +215,7 @@ export const STAT_LABEL = {
   threes: '3-PT Made', stl: 'Steals', blk: 'Blocks', stocks: 'Blks+Stls', tov: 'Turnovers',
   pass_yds: 'Pass Yards', pass_td: 'Pass TDs', pass_att: 'Pass Attempts', pass_cmp: 'Completions', ints: 'INTs',
   rush_yds: 'Rush Yards', pass_rush_yds: 'Pass+Rush Yards', rush_att: 'Rush Attempts', rec_yds: 'Receiving Yards', rec: 'Receptions', rush_rec_yds: 'Rush+Rec Yards',
-  sog: 'Shots on Goal', kick_pts: 'Kicking Points', tackles: 'Tackles+Assists', solo_tkl: 'Tackles', sacks: 'Sacks', xp: 'Extra Points', fg: 'Field Goals', saves: 'Goalie Saves', goals: 'Goals', hits: 'Hits', nhl_blk: 'Blocked Shots',
+  sog: 'Shots on Goal', kick_pts: 'Kicking Points', tackles: 'Tackles+Assists', solo_tkl: 'Tackles', sacks: 'Sacks', xp: 'Extra Points', fg: 'Field Goals', saves: 'Goalie Saves', goals: 'Goals', shots: 'Shots', sot: 'Shots on Target', soc_ast: 'Assists', hits: 'Hits', nhl_blk: 'Blocked Shots',
 };
 
 // Is The Odds API event (home, away, start) the same game as an ESPN game? Kickoff within 3 hours and both

@@ -8,7 +8,7 @@ import { addWeather, updateRefHistory, addRefs } from './factors.mjs';
 import { buildAlerts, sendAlerts } from './alerts.mjs';
 import { signalsOf, fit as fitLearning, learnFor } from './learn.mjs';
 import {
-  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
+  espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnDraftKingsSoccerProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
 } from './sources.mjs';
 
@@ -181,6 +181,9 @@ async function soccerLeague(lg) {
       }
     }
   });
+  // Player props (one-way DraftKings prices, see sources.mjs) for matches in the next ~36 hours.
+  const soc = await espnDraftKingsSoccerProps(lg, lgGames.filter((g) => g.state !== 'post' && new Date(g.start) - now < 36 * HOUR).map((g) => g.id));
+  dkProps.push(...soc.props);
   // Odds screen for soccer only when credits are left over after the main sports' needs.
   const active = lgGames.some((g) => g.state === 'pre' && new Date(g.start) - now < 30 * HOUR);
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
@@ -200,12 +203,20 @@ for (const g of games) {
 }
 
 // Names for any prop athletes not on a roster we already have.
-const missingIds = [...new Set(dkProps.filter((p) => !names[`${p.league}|${p.athleteId}`]).map((p) => `${p.league}|${p.athleteId}`))].slice(0, 200);
-await pool(missingIds, 6, async (k) => {
+// Soccer has no roster feed, so the club comes from the athlete's team id matched to the match (refreshed weekly).
+const gameByIdPre = new Map(games.map((g) => [g.id, g]));
+const missingIds = [...new Set(dkProps.filter((p) => { const n = names[`${p.league}|${p.athleteId}`]; return !n || (isSoccer(p.league) && (!n.teamId || now - new Date(n.at || 0) > 7 * 24 * HOUR)); })
+  .map((p) => `${p.league}|${p.athleteId}`))].slice(0, 400);
+await pool(missingIds, 8, async (k) => {
   const [lg, id] = k.split('|');
   const a = await espnAthleteName(lg, id);
-  if (a) names[k] = { name: a.name, key: normName(a.name), team: null };
+  if (a) names[k] = { name: a.name, key: normName(a.name), team: names[k]?.team || null, ...(isSoccer(lg) ? { teamId: a.teamId, at: t } : {}) };
 });
+for (const p of dkProps) {
+  const n = names[`${p.league}|${p.athleteId}`]; const g = gameByIdPre.get(p.gameId);
+  if (!n?.teamId || !g || !isSoccer(p.league)) continue;
+  n.team = String(g.home.id) === n.teamId ? g.home.abbr : String(g.away.id) === n.teamId ? g.away.abbr : n.team;
+}
 
 // ---------------- Betting splits ----------------
 const splits = await draftKingsSplits();
@@ -436,6 +447,7 @@ const props = dkProps.map((p) => {
     statLabel: STAT_LABEL[p.stat] || p.stat,
     market: mkt,
     dk: { line: p.line, over: p.over, under: p.under, fairOver: round(fairDk), dkFair: round(p.fairOver), openLine: p.openLine, openFairOver: round(p.openFairOver), updated: p.updated },
+    ...(p.est ? { est: true, ladder: p.ladder } : {}),
     // Live prices move every few minutes, so a live price ESPN hasn't touched in 30+ minutes is likely old.
     // (Pregame prices often sit unchanged for hours and still match DraftKings, so age alone isn't used there.)
     stale: g?.state === 'in' && oddsAgeMin(p.updated) > 30,
@@ -475,6 +487,10 @@ for (const [k, list] of byPlayer) {
     const goalie = list.some((p) => p.stat === 'saves');
     score = goalie ? 99 : toi ?? lineOf('sog') * 6;
     key = goalie || (toi != null ? toi >= 14 : lineOf('sog') >= 2.5 || list.length >= 4);
+  } else if (isSoccer(league)) {
+    // Soccer: everyone DraftKings prices is a likely starter or sub; shots line as a rough importance score.
+    score = Math.max(lineOf('shots'), lineOf('sot') * 2, lineOf('saves'));
+    key = true;
   } else {
     const yds = Math.max(lineOf('pass_yds'), lineOf('rush_yds'), lineOf('rec_yds'));
     score = yds;
@@ -489,7 +505,7 @@ if (!learnModel || learnModel.day !== dayKey || (learnModel.graded < 50 && Objec
   console.log(`Learning refit: ${learnModel.graded} graded picks, active=${learnModel.active}`, JSON.stringify(learnModel.weights), learnModel.check ? JSON.stringify(learnModel.check) : '');
 }
 for (const p of props) {
-  const L = learnFor(learnModel, p, gameById.get(p.gameId), 0.542);
+  const L = p.est ? null : learnFor(learnModel, p, gameById.get(p.gameId), 0.542);
   if (L) p.learn = L;
 }
 
@@ -558,7 +574,7 @@ const odds = {
 const BE = 0.542;
 for (const p of props) {
   const g = gameById.get(p.gameId);
-  if (!g || g.state !== 'pre' || p.role !== 'key' || p.stale || p.fairOver == null) continue;
+  if (!g || g.state !== 'pre' || p.role !== 'key' || p.stale || p.fairOver == null || p.est) continue;
   if (p.injury && /out|doubtful|suspend/i.test(p.injury.status || '')) continue;
   if (p.goalie && !p.goalie.starter) continue;
   const id = `${p.gameId}|${p.athleteId}|${p.stat}`;

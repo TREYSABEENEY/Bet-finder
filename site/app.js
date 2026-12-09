@@ -108,7 +108,7 @@ function shiftLine(pOver, L, T, stat = '') {
 function overAt(pOver, bookLine, target, stat) { return shiftLine(pOver, bookLine, target, stat || ''); }
 // The line we judge: your typed PrizePicks line, else the pulled PrizePicks line, else DraftKings' line.
 function lineOf(p) { const o = overrides[pid(p)]; return o != null ? o : p.pp ? p.pp.line : p.dk.line; }
-function lineSource(p) { return overrides[pid(p)] != null ? 'your PrizePicks line' : p.pp ? 'PrizePicks line' : 'DraftKings line (PrizePicks is usually the same)'; }
+function lineSource(p) { return overrides[pid(p)] != null ? 'your PrizePicks line' : p.pp ? 'PrizePicks line' : p.est ? `DraftKings ${p.dk.line + 0.5}+ price` : 'DraftKings line (PrizePicks is usually the same)'; }
 
 // ---------- Edge math ----------
 // Pick types that have lost to the closing line over 100+ tracked picks (see the data job): not ranked.
@@ -119,8 +119,14 @@ function edgeOf(p) {
   const line = lineOf(p);
   const fo = overAt(p.dk?.fairOver, p.dk?.line, line, p.stat);
   if (fo == null) return null;
-  const side = fo >= 0.5 ? 'Over' : 'Under';
-  const raw = side === 'Over' ? fo : 1 - fo;
+  let side = fo >= 0.5 ? 'Over' : 'Under';
+  let raw = side === 'Over' ? fo : 1 - fo;
+  // Soccer props: DraftKings prices only the Over, so the fair chance is an estimate. Be conservative both ways:
+  // Over uses the estimate (cut taken off), Under uses 1 minus the price's chance (no cut taken off).
+  if (p.est && overrides[pid(p)] == null && p.dk?.over != null) {
+    const under = 1 - impl(p.dk.over);
+    side = fo >= under ? 'Over' : 'Under'; raw = side === 'Over' ? fo : under;
+  }
   // A lopsided DraftKings line (over 62%) is rarely the line PrizePicks posts. Don't rank it unless the PrizePicks line is known.
   if (raw > 0.62 && !p.pp && overrides[pid(p)] == null) return null;
   // What the app has learned from its own graded picks (0 until it has enough history).
@@ -131,6 +137,7 @@ function edgeOf(p) {
 function probFor(p, side) {
   const fo = overAt(p.dk?.fairOver, p.dk?.line, lineOf(p), p.stat);
   if (fo == null) return null;
+  if (p.est && side === 'Under' && overrides[pid(p)] == null && p.dk?.over != null) return 1 - impl(p.dk.over);
   const adj = p.learn?.[side.toLowerCase()]?.adj || 0;
   return Math.min(0.97, Math.max(0.03, (side === 'Under' ? 1 - fo : fo) + adj));
 }
@@ -260,7 +267,8 @@ function propCard(p) {
       <div>
         <div class="name">${esc(p.player)} <span class="small">${esc(p.team || '')}${p.opp ? ' vs ' + esc(p.opp) : ''} · ${esc(p.league)}${liveTxt}</span></div>
         <div class="small">${esc(p.statLabel)} · line <b style="color:var(--text)">${e ? e.line : p.dk.line}</b> <span>(${lineSource(p)})</span></div>
-        <div class="small">${p.dk.over == null ? `DraftKings line ${p.dk.line} · odds not posted yet, so no edge until they are` : `DraftKings ${p.dk.line}: Over ${odds(p.dk.over)} / Under ${odds(p.dk.under)}${p.dk.updated ? ` · odds changed ${ago(p.dk.updated)}` : ''}`}</div>
+        <div class="small">${p.est ? `DraftKings: ${(p.ladder || []).map((r) => `${r.n}+ ${odds(r.odds)}`).join(' · ')}${p.dk.updated ? ` · changed ${ago(p.dk.updated)}` : ''}` : p.dk.over == null ? `DraftKings line ${p.dk.line} · odds not posted yet, so no edge until they are` : `DraftKings ${p.dk.line}: Over ${odds(p.dk.over)} / Under ${odds(p.dk.under)}${p.dk.updated ? ` · odds changed ${ago(p.dk.updated)}` : ''}`}</div>
+        ${p.est ? '<div class="small"><span class="tag warn">Estimate</span> DraftKings only prices the Over on soccer props, so this chance is an estimate. Use as a lean, not a lock.</div>' : ''}
         <div class="small">${p.pp ? `<span class="green">✓ On the PrizePicks board${p.pp.at ? ' (checked ' + ago(p.pp.at) + ')' : ''}</span>` : p.ppOld ? '<span class="red">PrizePicks line may have changed</span>' : 'PrizePicks board not checked for this stat. Confirm it\'s listed.'} · Seen on DraftKings ${ago(D.updated)}</div>
       </div>
       <span class="pill ${side === 'Over' ? 'over' : 'under'}">${side === 'Over' ? 'MORE' : 'LESS'}</span>
@@ -454,6 +462,7 @@ function whyLine(p) {
     const ok = p.market.books.filter((b) => (over ? b.fair : 1 - b.fair) >= S.breakeven / 100).length;
     if (ok === p.market.books.length) parts.push(`${ok} other books agree`);
   }
+  if (p.est) parts.push('estimate (one-way price)');
   if (e.learned && Math.abs(e.learned.adj) >= 0.005) parts.push(`learned ${e.learned.adj > 0 ? '+' : ''}${(e.learned.adj * 100).toFixed(1)}%`);
   return parts.length ? parts.slice(0, 3).join(' · ') : '';
 }
@@ -507,11 +516,12 @@ function confOf(p) {
   const bks = p.market?.books || [];
   const agree = bks.filter((b) => (e.side === 'Over' ? b.fair : 1 - b.fair) >= S.breakeven / 100).length;
   let c = bks.length ? 1 + 0.05 * Math.min(bks.length, 4) : 0.85;
+  if (p.est) c *= 0.5;
   if (bks.length && agree < bks.length / 2) c *= 0.6;
   const h = holdOf(p); if (h != null && h > 0.08) c *= 0.85;
   return c;
 }
-const isStrong = (p) => { const e = edgeOf(p); if (!e || e.edge <= 0) return false; return (p.market?.books || []).filter((b) => (e.side === 'Over' ? b.fair : 1 - b.fair) >= S.breakeven / 100).length >= 2; };
+const isStrong = (p) => { const e = edgeOf(p); if (!e || e.edge <= 0 || p.est) return false; return (p.market?.books || []).filter((b) => (e.side === 'Over' ? b.fair : 1 - b.fair) >= S.breakeven / 100).length >= 2; };
 // Ranked by edge times confidence, so a thin edge that several books back beats a bigger one only DraftKings shows.
 const byEdge = (list) => list.filter((p) => edgeOf(p)).map((p) => [p, edgeOf(p).edge * (edgeOf(p).edge > 0 ? confOf(p) : 1)]).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
 const seg = (name, items, cur) => `<div class="chips seg">${items.map(([k, label]) => `<button data-${name}="${esc(k)}" class="${k === cur ? 'on' : ''}">${esc(label)}</button>`).join('')}</div>`;
