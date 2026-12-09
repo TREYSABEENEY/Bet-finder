@@ -237,7 +237,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     const ctx2 = await b.newContext({ ...devices['iPhone 13'] }); const p2 = await ctx2.newPage();
     await p2.goto(URL); await p2.waitForTimeout(2500); // first visit saves data
     await p2.reload(); const t0 = Date.now();
-    await p2.waitForSelector('.prow, .gcard, .empty', { timeout: 8000 }).catch(() => {});
+    await p2.waitForSelector('.prow, a.ev, .empty', { timeout: 8000 }).catch(() => {});
     note(`second open: content after ${Date.now() - t0} ms`);
     await ctx2.close();
   }
