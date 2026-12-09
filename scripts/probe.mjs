@@ -1,11 +1,18 @@
-const d = await (await fetch('https://treysabeeney.github.io/Bet-finder/data/latest.json?t=' + Date.now())).json();
-const miss = d.props.filter((p) => p.dk?.over == null || p.dk?.under == null);
-const by = {}; for (const p of miss) by[p.league + ' ' + p.stat] = (by[p.league + ' ' + p.stat] || 0) + 1;
-console.log('missing', miss.length, 'of', d.props.length, JSON.stringify(by));
-console.log('sample', JSON.stringify(miss.slice(0, 2).map((p) => ({ player: p.player, stat: p.stat, gameId: p.gameId, dk: p.dk, line: p.line }))));
-const g = d.games.find((x) => x.id === miss[0]?.gameId); console.log('game', g?.league, g?.away.abbr, '@', g?.home.abbr, g?.start, g?.state);
-if (miss[0]) {
-  const path = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl' }[miss[0].league];
-  const pb = await (await fetch(`https://sports.core.api.espn.com/v2/sports/${path}/events/${miss[0].gameId}/competitions/${miss[0].gameId}/odds/100/propBets?limit=6`)).json();
-  for (const it of (pb.items || []).slice(0, 4)) { const { competition, athlete, provider, ...rest } = it; console.log('ITEM', JSON.stringify(rest).slice(0, 700)); }
+// Diagnostic: why are NBA props missing? Checks ESPN's odds providers and prop endpoints for today's NBA games.
+const get = async (u) => { try { const r = await fetch(u); return { s: r.status, j: r.ok ? await r.json() : null }; } catch (e) { return { s: 'ERR ' + e.message }; } };
+const sb = await get('https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard');
+const evs = sb.j?.events || [];
+console.log('NBA scoreboard', sb.s, evs.length, 'games', evs.map((e) => e.id + ' ' + e.shortName + ' ' + e.date).join(' | '));
+for (const e of evs.slice(0, 4)) {
+  const base = `https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/${e.id}/competitions/${e.id}/odds`;
+  const o = await get(base);
+  console.log('ODDS', e.shortName, o.s, JSON.stringify((o.j?.items || []).map((i) => [i.provider?.id, i.provider?.name, i.propBets?.$ref ? 'has propBets' : ''])));
+  for (const pid of [...new Set([100, ...(o.j?.items || []).map((i) => i.provider?.id)])]) {
+    const pb = await get(`${base}/${pid}/propBets?limit=5`);
+    console.log('  propBets provider', pid, pb.s, 'count', pb.j?.count, (pb.j?.items || [])[0]?.type?.name || '');
+  }
 }
+// NFL check for comparison (should work).
+const nf = await get('https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard');
+const ne = (nf.j?.events || [])[0];
+if (ne) { const pb = await get(`https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/events/${ne.id}/competitions/${ne.id}/odds/100/propBets?limit=5`); console.log('NFL', ne.shortName, pb.s, pb.j?.count); }
