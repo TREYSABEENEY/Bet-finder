@@ -9,7 +9,7 @@ import { buildAlerts, sendAlerts } from './alerts.mjs';
 import { signalsOf, fit as fitLearning, learnFor } from './learn.mjs';
 import {
   espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnDraftKingsSoccerProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
-  draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog,
+  draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog, oddsApiEvents, oddsApiEventProps, BACKFILL_MARKETS,
 } from './sources.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -56,6 +56,8 @@ const MAX_LOGS_PER_RUN = Number(process.env.MAX_LOGS_PER_RUN || 150);
 const PP_DAILY_CREDITS = Number(process.env.PP_DAILY_CREDITS || 14);
 const leagues = (process.env.LEAGUES || 'NBA,NFL,NHL,EPL,LALIGA,UCL').split(',');
 const boardStore = readJSON(path.join(DATA, 'cache', 'board.json'), {}); // { NBA: { at, day, events } }
+const BACKFILL_F = path.join(DATA, 'cache', 'price-backfill.json');
+const backfill = readJSON(BACKFILL_F, {}); // { NFL: { gameId: { at, pulls, books } } }
 // How often we can afford the odds screen: 3 credits per sport per pull, keep 40 in reserve,
 // and leave ~10 a day for the PrizePicks pull. With the free plan this works out to once a day;
 // on a paid plan it speeds up on its own (down to every 15 minutes).
@@ -107,6 +109,34 @@ for (const lg of leagues) {
   const propGames = lgGames.filter((g) => g.state !== 'post' && new Date(g.start) - now < (lg === 'NFL' ? 8 * 24 : 36) * HOUR).map((g) => g.id);
   const dk = await espnDraftKingsProps(lg, propGames);
   dkProps.push(...dk.props);
+
+  // ESPN has lines but no prices for a game starting within 30 hours: get DraftKings' prices from The Odds API.
+  // At most twice per game (when first seen, and again in the last 4 hours if ESPN still has none),
+  // and only while the month's credits stay on budget.
+  {
+    const bf = (backfill[lg] ||= {});
+    for (const id of Object.keys(bf)) if (!lgGames.some((g) => g.id === id && g.state === 'pre')) delete bf[id];
+    const unpriced = lgGames.filter((g) => g.state === 'pre' && new Date(g.start) - now < 30 * HOUR && new Date(g.start) > now)
+      .filter((g) => { const ps = dk.props.filter((p) => p.gameId === g.id); return ps.length >= 10 && !ps.some((p) => p.over != null); });
+    const endM0 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const cost = (BACKFILL_MARKETS[lg] || []).length;
+    const budgetOk = () => (state.creditsLeft ?? 0) - cost >= 40 + Math.max(1, (endM0 - now) / (24 * HOUR)) * 12;
+    const due = unpriced.filter((g) => { const b = bf[g.id]; return !b || (b.pulls < 2 && new Date(g.start) - now < 4 * HOUR && now - new Date(b.at) > HOUR); });
+    if (ODDS_KEY && cost && due.length && budgetOk()) {
+      const evs = await oddsApiEvents(lg, ODDS_KEY);
+      for (const g of due) {
+        if (!budgetOk()) { console.log(`Price backfill ${lg}: skipped ${g.away.abbr} @ ${g.home.abbr}, credits low`); break; }
+        const ev = evs.find((e) => sameGame(g, e.home_team, e.away_team, e.commence_time));
+        if (!ev) continue;
+        const res = await oddsApiEventProps(lg, ODDS_KEY, ev.id);
+        if (!res) continue;
+        if (res.remaining != null) state.creditsLeft = res.remaining;
+        bf[g.id] = { at: t, pulls: (bf[g.id]?.pulls || 0) + 1, books: res.books };
+        console.log(`Price backfill ${lg} ${g.away.abbr} @ ${g.home.abbr}: ${res.books.filter((b) => b.book === 'draftkings').length} DraftKings prices, ${res.books.length} book prices, credits left ${state.creditsLeft}`);
+      }
+    }
+    for (const [id, b] of Object.entries(bf)) bookLines.push(...b.books.map((x) => ({ ...x, gameId: id })));
+  }
 
   // PrizePicks lines via The Odds API: once per game day per league (after 7am PT), within the daily credit budget.
   // (After 18 UTC = 10 AM PT / 1 PM ET: lines are up and closer to game time. "books" = other sportsbooks priced in the same call.)
@@ -417,6 +447,12 @@ const props = dkProps.map((p) => {
   const team = side ? g[side] : null;
   const opp = side ? g[side === 'home' ? 'away' : 'home'] : null;
   // Guard against a flipped Over/Under pair: compare with DraftKings' own prices from The Odds API at the same line.
+  // ESPN gave a line but no price: use DraftKings' price from The Odds API (same line if listed, else DraftKings' main line).
+  if (p.over == null && !p.est) {
+    const dks = (booksByKey.get(`${p.league}|${key}|${p.stat}`) || []).filter((b) => b.book === 'draftkings' && (!b.gameId || b.gameId === p.gameId));
+    const m = dks.find((b) => b.line === p.line) || dks.sort((a, b) => Math.abs(a.over - a.under) - Math.abs(b.over - b.under))[0];
+    if (m) { p.line = m.line; p.over = m.over; p.under = m.under; p.fairOver = devig(m.over, m.under); p.updated = m.at; p.priceVia = 'odds-api'; }
+  }
   const dkSnap = (booksByKey.get(`${p.league}|${key}|${p.stat}`) || []).find((b) => b.book === 'draftkings' && b.line === p.line);
   if (dkSnap && p.over != null && p.under != null) {
     const direct = Math.abs(p.over - dkSnap.over) + Math.abs(p.under - dkSnap.under);
@@ -733,6 +769,7 @@ writeJSON(path.join(DATA, 'history.json'), history);
   console.log(`Alerts: ${res.fresh} new, ${res.sent} sent${res.seeded ? ' (first run: remembered, not sent)' : ''}${process.env.NTFY_TOPIC ? '' : ' (alerts off: no NTFY_TOPIC)'}${res.error ? ' error ' + res.error : ''}`);
 }
 writeJSON(path.join(DATA, 'picks.json'), picks);
+writeJSON(BACKFILL_F, backfill);
 writeJSON(ARCHIVE_F, learnArchive);
 writeJSON(path.join(OUT, 'learn-archive.json'), learnArchive);
 writeJSON(MODEL_F, learnModel);

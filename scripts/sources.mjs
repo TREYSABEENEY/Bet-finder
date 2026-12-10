@@ -263,7 +263,45 @@ const ODDS_MARKET_STAT = {
   player_points: 'pts', player_rebounds: 'reb', player_assists: 'ast', player_threes: 'threes', player_points_rebounds_assists: 'pra',
   player_pass_yds: 'pass_yds', player_reception_yds: 'rec_yds', player_rush_yds: 'rush_yds', player_receptions: 'rec',
   player_shots_on_goal: 'sog', player_goals: 'goals',
+  player_pass_attempts: 'pass_att', player_pass_completions: 'pass_cmp', player_pass_tds: 'pass_td', player_pass_interceptions: 'ints',
+  player_rush_attempts: 'rush_att', player_rush_reception_yds: 'rush_rec_yds', player_pass_rush_yds: 'pass_rush_yds',
 };
+
+// ---------------- DraftKings prices when ESPN shows the lines but not the prices ----------------
+// ESPN sometimes carries DraftKings' prop lines hours before it carries the prices (seen for a Thursday NFL game:
+// 1,700 lines, 0 prices, while DraftKings itself had them). Then we read DraftKings' prices for that one game from
+// The Odds API (1 credit per market). The other books come along at no extra cost and feed the consensus.
+export const BACKFILL_MARKETS = {
+  NFL: ['player_pass_yds', 'player_pass_attempts', 'player_pass_completions', 'player_pass_tds', 'player_pass_interceptions', 'player_rush_yds', 'player_rush_attempts', 'player_reception_yds', 'player_receptions'],
+  NBA: ['player_points', 'player_rebounds', 'player_assists', 'player_threes', 'player_points_rebounds_assists'],
+  NHL: ['player_shots_on_goal'],
+};
+export async function oddsApiEvents(league, apiKey) {
+  const L = LEAGUES[league];
+  const evs = await getJSON(`https://api.the-odds-api.com/v4/sports/${L.odds}/events?apiKey=${encodeURIComponent(apiKey)}`, { name: `The Odds API ${league} events` });
+  return Array.isArray(evs) ? evs : [];
+}
+export async function oddsApiEventProps(league, apiKey, eventId) {
+  const L = LEAGUES[league];
+  const markets = BACKFILL_MARKETS[league] || [];
+  const url = `https://api.the-odds-api.com/v4/sports/${L.odds}/events/${eventId}/odds?apiKey=${encodeURIComponent(apiKey)}&markets=${markets.join(',')}&bookmakers=${CONSENSUS_BOOKS.join(',')}&oddsFormat=american`;
+  const r = await fetch(url).catch(() => null);
+  sourceLogPush(`DraftKings prices via The Odds API ${league} (ESPN had lines only)`, !!r?.ok, r ? r.status : 'network');
+  if (!r || !r.ok) return null;
+  const remaining = Number(r.headers.get('x-requests-remaining'));
+  const j = await r.json();
+  const books = [];
+  for (const b of j.bookmakers || []) for (const m of b.markets || []) {
+    const stat = ODDS_MARKET_STAT[m.key]; if (!stat) continue;
+    const by = {};
+    for (const o of m.outcomes || []) (by[`${o.description}|${o.point}`] ||= {})[o.name] = o;
+    for (const x of Object.values(by)) {
+      if (!x.Over || !x.Under) continue;
+      books.push({ league, book: b.key, key: normName(x.Over.description), stat, line: x.Over.point, over: x.Over.price, under: x.Under.price, at: m.last_update || b.last_update });
+    }
+  }
+  return { books, remaining: Number.isFinite(remaining) ? remaining : null };
+}
 export async function oddsApiPrizePicks(league, apiKey, maxCredits) {
   const markets = PP_MARKETS[league] || [];
   if (!apiKey || !markets.length) return { lines: [], books: [], spent: 0, remaining: null };
