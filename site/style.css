@@ -276,3 +276,6 @@ body.light #slipbar .small, body.light #slipbar .slipev { color: #fff; }
 .warncard > b { color: var(--amber); }
 .warncard .tiplist { margin: 8px 0 4px; padding-left: 18px; }
 body.light .warncard { background: #fff7e6; }
+
+.leanrow { border-top: 1px solid var(--line); padding: 8px 0 4px; margin-top: 6px; }
+.leancard > b { display: block; margin-bottom: 2px; }

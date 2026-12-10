@@ -280,6 +280,20 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     await tap('#tabs [data-tab="best"]', 'best'); await tap('.prow .star.on', 'unfavorite');
   }
 
+  // ---- game leans: over/under, spread, winner ----
+  {
+    await pg.evaluate(() => { location.hash = ''; S.league = 'ALL'; render(); });
+    await tap('#tabs [data-tab="best"]', 'best'); await tap('[data-bcat="Games"]', 'game picks');
+    const n = await pg.locator('#view .leancard').count();
+    const withLines = await pg.evaluate(() => D.games.filter((g) => g.state === 'pre' && g.lines).length);
+    const bad50 = await pg.evaluate(() => D.games.filter((g) => g.state === 'pre' && g.lines).flatMap((g) => gameLean(g) || []).filter((l) => !(l.prob > 0 && l.prob < 1) || !l.side || /undefined|NaN/.test(l.side + l.label)).length);
+    const labels = await pg.evaluate(() => { const c = {}; for (const g of D.games.filter((x) => x.state === 'pre' && x.lines)) for (const l of gameLean(g) || []) c[l.name + ':' + l.label] = (c[l.name + ':' + l.label] || 0) + 1; return c; });
+    note(`Game picks: ${n} cards for ${withLines} games with lines | ${JSON.stringify(labels)}`);
+    if (withLines && !n) bad('Game picks tab is empty although games have lines');
+    if (bad50) bad(`${bad50} game leans with a broken side or chance`);
+    await empty('best/Games'); await overflow('best/Games');
+  }
+
   // ---- soccer match page shows player props, like the other sports ----
   const socG = await pg.evaluate(() => { const ids = [...new Set(D.props.filter((p) => ['EPL', 'LALIGA', 'UCL'].includes(p.league)).map((p) => p.gameId))]; return ids[0] || null; });
   if (socG) {
