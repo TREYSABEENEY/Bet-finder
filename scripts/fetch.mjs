@@ -9,7 +9,7 @@ import { buildAlerts, sendAlerts } from './alerts.mjs';
 import { signalsOf, fit as fitLearning, learnFor } from './learn.mjs';
 import {
   espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnDraftKingsSoccerProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
-  draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog, oddsApiEvents, oddsApiEventProps, BACKFILL_MARKETS,
+  draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog, oddsApiEvents, oddsApiEventProps, BACKFILL_MARKETS, espnTeamSchedule,
 } from './sources.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -573,6 +573,45 @@ for (const g of games) {
   const nick = (n = '') => n.split(' ').slice(-1)[0];
   g.splits = splits.rows.filter((r) => r.league === g.league && r.game.includes(nick(g.home.name)) && r.game.includes(nick(g.away.name)))
     .map((r) => ({ ...r, open: firstToday(`S|${r.game}|${r.market}|${r.side}`)?.[1] ?? null }));
+}
+
+// ---------------- Team form for upcoming games (last 10, head-to-head, home/away), refreshed every 6 hours ----------------
+{
+  const tf = path.join(DATA, 'cache', 'teamform.json');
+  const cache = readJSON(tf, {});
+  const need = [];
+  for (const g of games) {
+    if (isSoccer(g.league) || g.state === 'post' || new Date(g.start) - now > 4 * 24 * HOUR) continue;
+    for (const t of [g.home, g.away]) if (t.id) need.push(`${g.league}|${t.id}`);
+  }
+  const todo = [...new Set(need)].filter((k) => !cache[k] || now - new Date(cache[k].at) > 6 * HOUR).slice(0, 80);
+  await pool(todo, 6, async (k) => {
+    const [lg, id] = k.split('|');
+    const list = await espnTeamSchedule(lg, id);
+    if (list) cache[k] = { at: t, games: list.slice(0, 40) };
+  });
+  for (const k of Object.keys(cache)) if (now - new Date(cache[k].at) > 7 * 24 * HOUR) delete cache[k];
+  writeJSON(tf, cache);
+  const summary = (list) => {
+    const l10 = list.slice(0, 10);
+    const avg = (a, f) => (a.length ? Math.round((a.reduce((s, x) => s + f(x), 0) / a.length) * 10) / 10 : null);
+    return { n: l10.length, w: l10.filter((x) => x.pf > x.pa).length, l: l10.filter((x) => x.pf < x.pa).length, pf: avg(l10, (x) => x.pf), pa: avg(l10, (x) => x.pa) };
+  };
+  let withForm = 0;
+  for (const g of games) {
+    if (isSoccer(g.league)) continue;
+    const H = cache[`${g.league}|${g.home.id}`]?.games, A = cache[`${g.league}|${g.away.id}`]?.games;
+    if (!H || !A) continue;
+    const homeAt = H.filter((x) => x.home), awayAt = A.filter((x) => !x.home);
+    const h2h = H.filter((x) => x.oppId === String(g.away.id)).slice(0, 5).map((x) => ({ date: (x.date || '').slice(0, 10), home: x.home, pf: x.pf, pa: x.pa }));
+    g.form = {
+      home: { last10: summary(H), atHome: summary(homeAt), last10Scores: H.slice(0, 10).map((x) => [x.pf, x.pa]) },
+      away: { last10: summary(A), onRoad: summary(awayAt), last10Scores: A.slice(0, 10).map((x) => [x.pf, x.pa]) },
+      h2h, // from the home team's side, this season
+    };
+    withForm++;
+  }
+  console.log(`Team form: ${withForm} games | ${todo.length} schedules refreshed`);
 }
 
 // ---------------- Odds screen, +EV and arbitrage ----------------

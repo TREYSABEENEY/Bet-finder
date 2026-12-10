@@ -814,9 +814,10 @@ function gameCard(g) {
   const favAbbr = (L.details || '').split(' ')[0];
   const sp = L.spread != null ? Math.abs(L.spread) : null;
   const spreadFor = (t) => sp == null ? '–' : sp === 0 ? 'PK' : t.abbr === favAbbr ? `-${sp}` : `+${sp}`;
-  const cell = (v) => `<div class="ob static"><b>${v}</b></div>`;
+  const LC = g.state === 'pre' ? leanColors(g) : {};
+  const cell = (v, k) => `<div class="ob static ${LC[k] || ''}"><b>${v}</b></div>`;
   const team = (t, side) => `<div class="tm">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}<div class="tmn"><b>${esc(t.name)}</b><small>${esc(t.record || '')}</small></div>${live ? `<span class="score">${t.score ?? ''}</span>` : ''}</div>
-      ${cell(spreadFor(t), '')}${cell(L.total != null ? (side === 'away' ? 'O ' : 'U ') + L.total : '–', '')}${cell(odds(side === 'away' ? L.awayML : L.homeML), '')}`;
+      ${cell(spreadFor(t), `Spread|${side}`)}${cell(L.total != null ? (side === 'away' ? 'O ' : 'U ') + L.total : '–', `Total|${side === 'away' ? 'over' : 'under'}`)}${cell(odds(side === 'away' ? L.awayML : L.homeML), `Winner|${side}`)}`;
   if (SOCCER.has(g.league)) {
     const tot = (side) => L.total != null ? `${side === 'away' ? 'O' : 'U'} ${L.total}` : '–';
     const tm = (t) => `<div class="tm">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}<div class="tmn"><b>${esc(t.name)}</b><small>${esc(t.record || '')}${t.restDays != null ? ` · ${t.restDays}d rest` : ''}</small></div>${live ? `<span class="score">${t.score ?? ''}</span>` : ''}</div>`;
@@ -826,9 +827,9 @@ function gameCard(g) {
     <div class="evhead"><span class="lgb">${esc(LEAGUE_NAME[g.league] || g.league)}</span>${live ? `<span class="livepill"><span class="dot"></span>LIVE</span> <span>${esc(g.statusText || '')}</span>` : `<span>${when(g)}</span>`}
       <span class="evmore">${evs ? `<b>${evs}</b> +EV` : 'Odds'} ›</span></div>
     <div class="evgrid"><div></div><div class="colh">Win</div><div class="colh">Goals</div><div class="colh"></div>
-      ${tm(g.home)}${cell(odds(L.homeML))}${cell(tot('away'))}<div></div>
-      <div class="tm"><div class="tmn"><b class="small" style="color:var(--dim)">Draw</b></div></div>${cell(odds(L.drawML))}<div></div><div></div>
-      ${tm(g.away)}${cell(odds(L.awayML))}${cell(tot('home'))}<div></div>
+      ${tm(g.home)}${cell(odds(L.homeML), 'Winner|home')}${cell(tot('away'), 'Total|over')}<div></div>
+      <div class="tm"><div class="tmn"><b class="small" style="color:var(--dim)">Draw</b></div></div>${cell(odds(L.drawML), 'Winner|draw')}<div></div><div></div>
+      ${tm(g.away)}${cell(odds(L.awayML), 'Winner|away')}${cell(tot('home'), 'Total|under')}<div></div>
     </div>
     <div class="evfoot"><span class="small">${g.lineups?.confirmed ? '✓ Lineups confirmed' : new Date(g.start) - Date.now() < 2 * 3600e3 ? 'Lineups not out yet' : 'Lineups about 1 hr before kickoff'}</span>
       <span class="evtags">${tired.length ? `<span class="tag warn">${esc(tired.join(', '))} short rest</span>` : ''}<span class="tag vio">New sport</span></span></div>
@@ -872,6 +873,7 @@ function viewGames() {
   const live = all.filter((g) => g.state === 'in').sort((a, b) => new Date(a.start) - new Date(b.start));
   const upcoming = all.filter((g) => g.state === 'pre').sort((a, b) => new Date(a.start) - new Date(b.start));
   let h = homeLinks();
+  if (all.some((g) => g.state === 'pre' && g.lines)) h += `<div class="legend small"><span><i style="background:var(--green)"></i>App likes it</span><span><i style="background:var(--amber)"></i>Slight lean</span><span><i style="background:var(--red)"></i>Doesn't like it</span><span>Tap a game for why</span></div>`;
   const favProps = byEdge((D.props || []).filter(inLeague).filter((p) => isFav(p) && available(p)));
   if (favProps.length) {
     const seen = new Set(); const firstEach = favProps.filter((p) => !seen.has(favKey(p)) && seen.add(favKey(p)));
@@ -928,22 +930,34 @@ function gameLean(g) {
     const win = probA >= 0.5 ? a : b, lose = win === a ? b : a;
     const prob = Math.min(0.6, Math.max(0.4, win === a ? probA : 1 - probA));
     const edgePts = Math.abs(sc(win) - sc(lose));
-    return { name, side: win.side, prob, label: label(edgePts), reasons: [...win.reasons.filter((r) => r[0] > 0), ...lose.reasons.filter((r) => r[0] < 0)].map((r) => r[1]),
-      against: [...win.reasons.filter((r) => r[0] < 0), ...lose.reasons.filter((r) => r[0] > 0)].map((r) => r[1]) };
+    return { name, side: win.side, key: win.key, otherKey: lose.key, prob, label: label(edgePts), reasons: [...win.reasons.filter((r) => r[0] > 0), ...lose.reasons.filter((r) => r[0] < 0)].map((r) => r[1]),
+      against: [...win.reasons.filter((r) => r[0] < 0), ...lose.reasons.filter((r) => r[0] > 0)].map((r) => r[1]), ctx: [] };
   };
   const out = [];
+  const F = g.form, H = F?.home?.last10, Aw = F?.away?.last10;
+  const formOk = H?.n >= 5 && Aw?.n >= 5 && H.pf != null && Aw.pf != null;
+  const thr = { NBA: { tot: 4, sp: 3, hfa: 2 }, NFL: { tot: 3, sp: 2.5, hfa: 1.5 }, NHL: { tot: 0.4, sp: 0.5, hfa: 0.2 } }[g.league];
+  const rec = (s) => (s?.n ? `${s.w}-${s.l}` : '–');
   // Total
   if (L.total != null) {
     const nv = L.overOdds != null && L.underOdds != null ? devigN([L.overOdds, L.underOdds]) : null;
-    const o = { side: `Over ${L.total}`, base: nv ? nv[0] : 0.5, reasons: money('Total', (s) => /^over/i.test(s)) };
-    const u = { side: `Under ${L.total}`, base: nv ? nv[1] : 0.5, reasons: money('Total', (s) => /^under/i.test(s)) };
+    const o = { key: 'over', side: `Over ${L.total}`, base: nv ? nv[0] : 0.5, reasons: money('Total', (s) => /^over/i.test(s)) };
+    const u = { key: 'under', side: `Under ${L.total}`, base: nv ? nv[1] : 0.5, reasons: money('Total', (s) => /^under/i.test(s)) };
+    let projTot = null;
+    if (formOk && thr) {
+      projTot = Math.round(((H.pf + Aw.pa) / 2 + (Aw.pf + H.pa) / 2) * 10) / 10;
+      const d = projTot - L.total;
+      if (Math.abs(d) >= thr.tot) (d > 0 ? o : u).reasons.push([1, `Last 10 games point to about ${projTot} total (${d > 0 ? '+' : ''}${Math.round(d * 10) / 10} vs the line)`]);
+    }
     if (g.open?.total != null && L.total !== g.open.total) (L.total > g.open.total ? o : u).reasons.push([1, `Total moved ${g.open.total} → ${L.total} today`]);
     if (g.wx?.impact) u.reasons.push([1.5, `Weather: ${(g.wx.notes || []).join(', ') || 'wind or rain'} usually lowers scoring`]);
     const c = g.refInfo?.crew;
     if (c && c.n >= 15 && Math.abs(c.vsLine) >= 3) (c.vsLine > 0 ? o : u).reasons.push([1, `Referees: their games finish ${c.vsLine > 0 ? '+' : ''}${c.vsLine} pts vs the total (${c.over}-${c.under}, ${c.n} games)`]);
     const fo = evFor('Total', 0, L.total);
     if (fo != null && nv) { const d = fo - nv[0]; if (Math.abs(d) >= 0.02) (d > 0 ? o : u).reasons.push([1, `Sharper books price the ${d > 0 ? 'over' : 'under'} ${Math.round(Math.abs(d) * 100)} pts better than DraftKings`]); }
-    out.push(pick('Total', o, u));
+    const tp = pick('Total', o, u);
+    if (formOk) tp.ctx.push(`Last 10: ${g.home.abbr} scores ${H.pf}, allows ${H.pa} · ${g.away.abbr} scores ${Aw.pf}, allows ${Aw.pa}${projTot != null ? ` · projects ${projTot}` : ''}`);
+    out.push(tp);
   }
   // Spread (not soccer)
   if (!soccer && L.spread != null) {
@@ -951,8 +965,16 @@ function gameLean(g) {
     const sp = Math.abs(L.spread);
     const line = (t) => (sp === 0 ? 'PK' : t.abbr === favAbbr ? `-${sp}` : `+${sp}`);
     const nv = L.homeSpreadOdds != null && L.awaySpreadOdds != null ? devigN([L.awaySpreadOdds, L.homeSpreadOdds]) : null;
-    const a = { side: `${g.away.abbr} ${line(g.away)}`, base: nv ? nv[0] : 0.5, reasons: money('Spread', (s) => isTeam(s, g.away)) };
-    const h = { side: `${g.home.abbr} ${line(g.home)}`, base: nv ? nv[1] : 0.5, reasons: money('Spread', (s) => isTeam(s, g.home)) };
+    const a = { key: 'away', side: `${g.away.abbr} ${line(g.away)}`, base: nv ? nv[0] : 0.5, reasons: money('Spread', (s) => isTeam(s, g.away)) };
+    const h = { key: 'home', side: `${g.home.abbr} ${line(g.home)}`, base: nv ? nv[1] : 0.5, reasons: money('Spread', (s) => isTeam(s, g.home)) };
+    let projMargin = null;
+    if (formOk && thr) {
+      // Home team's expected margin from last-10 point differentials plus home advantage; compare with the spread.
+      projMargin = Math.round((((H.pf - H.pa) - (Aw.pf - Aw.pa)) / 2 + thr.hfa) * 10) / 10;
+      const homeLine = sp === 0 ? 0 : g.home.abbr === favAbbr ? -sp : sp;
+      const cover = projMargin + homeLine;
+      if (Math.abs(cover) >= thr.sp) (cover > 0 ? h : a).reasons.push([1, `Last 10 games project ${projMargin >= 0 ? g.home.abbr : g.away.abbr} by ${Math.abs(projMargin)}, ${cover > 0 ? g.home.abbr : g.away.abbr} covers by about ${Math.round(Math.abs(cover) * 10) / 10}`]);
+    }
     if (g.open?.spread != null && Math.abs(L.spread) !== Math.abs(g.open.spread) && favAbbr) {
       // The favorite's number grew = money on the favorite; it shrank = money on the underdog.
       const favSide = g.away.abbr === favAbbr ? a : h, dogSide = favSide === a ? h : a;
@@ -960,32 +982,60 @@ function gameLean(g) {
     }
     if (g.awayB2B && !g.homeB2B) h.reasons.push([1, `${g.away.abbr} played yesterday (back-to-back)`]);
     if (g.homeB2B && !g.awayB2B) a.reasons.push([1, `${g.home.abbr} played yesterday (back-to-back)`]);
-    out.push(pick('Spread', a, h));
+    const spk = pick('Spread', a, h);
+    if (formOk) spk.ctx.push(`Last 10: ${g.away.abbr} ${rec(Aw)} (${Aw.pf >= Aw.pa ? '+' : ''}${Math.round((Aw.pf - Aw.pa) * 10) / 10}/game) · ${g.home.abbr} ${rec(H)} (${H.pf >= H.pa ? '+' : ''}${Math.round((H.pf - H.pa) * 10) / 10}/game)${projMargin != null ? ` · projects ${projMargin >= 0 ? g.home.abbr : g.away.abbr} by ${Math.abs(projMargin)}` : ''}`);
+    if (F?.away?.onRoad?.n && F?.home?.atHome?.n) spk.ctx.push(`${g.away.abbr} on the road ${rec(F.away.onRoad)} · ${g.home.abbr} at home ${rec(F.home.atHome)} (last 10 each)`);
+    out.push(spk);
   }
   // Winner
   if (L.homeML != null && L.awayML != null) {
     const nv = soccer && L.drawML != null ? devigN([L.awayML, L.homeML, L.drawML]) : devigN([L.awayML, L.homeML]);
     if (nv) {
-      const a = { side: `${g.away.abbr} to win`, base: nv[0], reasons: money('Moneyline', (s) => isTeam(s, g.away)) };
-      const h = { side: `${g.home.abbr} to win`, base: nv[1], reasons: money('Moneyline', (s) => isTeam(s, g.home)) };
+      const a = { key: 'away', side: `${g.away.abbr} to win`, base: nv[0], reasons: money('Moneyline', (s) => isTeam(s, g.away)) };
+      const h = { key: 'home', side: `${g.home.abbr} to win`, base: nv[1], reasons: money('Moneyline', (s) => isTeam(s, g.home)) };
+      if (formOk && Math.abs(H.w - Aw.w) >= 3) (H.w > Aw.w ? h : a).reasons.push([0.5, `Better last 10: ${g.home.abbr} ${rec(H)} vs ${g.away.abbr} ${rec(Aw)}`]);
+      const hh = F?.h2h || [];
+      const hw = hh.filter((x) => x.pf > x.pa).length, aw = hh.filter((x) => x.pf < x.pa).length;
+      if (hh.length >= 2 && (hw === hh.length || aw === hh.length)) (hw ? h : a).reasons.push([0.5, `${hw ? g.home.abbr : g.away.abbr} won all ${hh.length} meetings this season`]);
       const sc = (x) => x.reasons.reduce((s, r) => s + r[0], 0);
       const winA = nv[0] + (sc(a) - sc(h)) / 100 > nv[1];
       const w = winA ? a : h, pw = Math.min(0.92, Math.max(0.05, (winA ? nv[0] : nv[1]) + ((winA ? 1 : -1) * (sc(a) - sc(h))) / 100));
       const draw = soccer && nv[2] != null ? nv[2] : null;
-      out.push({ name: 'Winner', side: w.side, prob: pw, draw, label: pw >= 0.65 ? 'Strong favorite' : pw >= 0.55 ? 'Favored' : 'Toss-up',
+      const ctx = [];
+      if (hh.length) ctx.push(`This season: ${g.home.abbr} ${hw}-${aw} vs ${g.away.abbr} (${hh.map((x) => `${x.pf}-${x.pa}`).join(', ')})`);
+      else if (F) ctx.push(`No meetings yet this season`);
+      out.push({ name: 'Winner', side: w.side, key: w.key, otherKey: w === a ? 'home' : 'away', ctx, prob: pw, draw, label: pw >= 0.65 ? 'Strong favorite' : pw >= 0.55 ? 'Favored' : 'Toss-up',
         reasons: [`Market says ${Math.round(pw * 100)}%${draw != null ? ` (draw ${Math.round(draw * 100)}%)` : ''}`, ...w.reasons.filter((r) => r[0] > 0).map((r) => r[1])],
         against: [...w.reasons.filter((r) => r[0] < 0), ...(w === a ? h : a).reasons.filter((r) => r[0] > 0)].map((r) => r[1]) });
     }
   }
   return out.length ? out : null;
 }
-function leanCard(g, showGame = false) {
+function leanColors(g) {
+  const c = {};
+  for (const l of gameLean(g) || []) {
+    const strong = l.label === 'Lean' || l.label === 'Strong favorite', mild = l.label === 'Slight lean' || l.label === 'Favored';
+    if (!strong && !mild) continue;
+    c[`${l.name}|${l.key}`] = strong ? 'lg' : 'ly';
+    if (strong && l.otherKey) c[`${l.name}|${l.otherKey}`] = 'lr';
+  }
+  return c;
+}
+// Game page: the app's three picks in one line (colored), tap to see the reasons.
+function leanSummary(g) {
   const ls = gameLean(g); if (!ls) return '';
-  const tagCls = (l) => (/^Lean|Strong/.test(l.label) ? 'good' : /Slight|Favored/.test(l.label) ? 'info' : '');
-  return `<div class="card leancard">${showGame ? `<a class="small" href="#game/${encodeURIComponent(g.id)}">${esc(g.away.name)} @ ${esc(g.home.name)} · ${when(g)} ›</a>` : '<b>The app\'s read on this game</b>'}
-    ${ls.map((l) => `<div class="leanrow"><div class="between"><div><span class="small">${l.name}</span><div class="name">${esc(l.side)}</div></div><div style="text-align:right"><span class="tag ${tagCls(l)}">${esc(l.label)}</span><div class="small">${Math.round(l.prob * 100)}%</div></div></div>
-      ${l.reasons.length ? `<div class="small">${l.reasons.map(esc).join(' · ')}</div>` : '<div class="small">No signals either way. The line looks fair.</div>'}${l.against?.length ? `<div class="small red">Against: ${l.against.map(esc).join(' · ')}</div>` : ''}</div>`).join('')}
-    <div class="small" style="margin-top:6px">Game lines are the sharpest prices in betting, so these are small edges at best. "Coin flip" means the app sees no real edge.</div></div>`;
+  const cls = (l) => (l.label === 'Lean' || l.label === 'Strong favorite' ? 'green' : l.label === 'Slight lean' || l.label === 'Favored' ? 'amber' : 'dim');
+  return `<details class="card leansum" open><summary><b>App's picks</b> ${ls.map((l) => `<span class="${cls(l)}">${esc(l.side)}</span>`).join(' · ')} <span class="small">Why ›</span></summary>${leanCard(g, false, true)}</details>`;
+}
+const leanTag = (l) => (/^Lean|Strong/.test(l.label) ? 'good' : /Slight|Favored/.test(l.label) ? 'warn' : '');
+const leanList = (arr, cls) => (arr?.length ? `<ul class="small leanwhy">${arr.map((r) => `<li${cls ? ` class="${cls}"` : ''}>${esc(r)}</li>`).join('')}</ul>` : '');
+const leanRow = (l) => `<div class="leanrow"><div class="between"><div><span class="small">${l.name}</span><div class="name">${esc(l.side)}</div></div><div style="text-align:right"><span class="tag ${leanTag(l)}">${esc(l.label)}</span><div class="small">${Math.round(l.prob * 100)}%</div></div></div>
+  ${l.reasons.length ? leanList(l.reasons, 'green') : '<div class="small">No signals either way. The line looks fair.</div>'}${leanList(l.against, 'red')}${leanList(l.ctx, '')}</div>`;
+const LEAN_NOTE = '<div class="small" style="margin-top:6px">Game lines are the sharpest prices in betting, so these are small edges at best. "Coin flip" means the app sees no real edge.</div>';
+function leanCard(g, showGame = false, bare = false) {
+  const ls = gameLean(g); if (!ls) return '';
+  if (bare) return `<div class="leancard">${ls.map(leanRow).join('')}${LEAN_NOTE}</div>`;
+  return `<div class="card leancard">${showGame ? `<a class="small" href="#game/${encodeURIComponent(g.id)}">${esc(g.away.name)} @ ${esc(g.home.name)} · ${when(g)} ›</a>` : '<b>The app\'s read on this game</b>'}${ls.map(leanRow).join('')}${LEAN_NOTE}</div>`;
 }
 
 // ---------- One game ----------
@@ -1013,10 +1063,10 @@ function viewGame(id) {
     h += '<h2>Player props</h2><div class="small" style="margin:0 2px 6px"><span class="tag warn">Estimate</span> DraftKings only prices the Over on soccer props, so chances are estimates.</div>';
   } else if (g.state === 'pre') h += keyNumberNote(g) + factorsCard(g);
   const sec = soccer && !['best', 'players'].includes(gameSection) ? 'players' : gameSection;
+  if (g.state === 'pre') h += leanSummary(g);
   h += seg('gsec', soccer ? [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`]] : [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], sec);
 
   if (sec === 'best') {
-    h += leanCard(g);
     if (g.state === 'in') {
       const movers = props.filter((p) => available(p) && p.seenFirst?.line != null && p.seenFirst.line !== p.dk.line)
         .sort((a, b) => Math.abs(b.dk.line - b.seenFirst.line) / (b.seenFirst.line || 1) - Math.abs(a.dk.line - a.seenFirst.line) / (a.seenFirst.line || 1));

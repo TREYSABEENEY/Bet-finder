@@ -292,6 +292,19 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     if (withLines && !n) bad('Game picks tab is empty although games have lines');
     if (bad50) bad(`${bad50} game leans with a broken side or chance`);
     await empty('best/Games'); await overflow('best/Games');
+    // Colored lines on the home game cards, and the reasons on the game page.
+    await pg.evaluate(() => { location.hash = ''; }); await tap('#tabs [data-tab="games"]', 'games');
+    const colors = await pg.evaluate(() => ({ green: document.querySelectorAll('#view .ob.lg').length, yellow: document.querySelectorAll('#view .ob.ly').length, red: document.querySelectorAll('#view .ob.lr').length }));
+    const formGames = await pg.evaluate(() => D.games.filter((g) => g.form).length);
+    note(`Game card colors: ${JSON.stringify(colors)} | games with team form: ${formGames}`);
+    const gid = await pg.evaluate(() => (D.games.find((g) => g.state === 'pre' && g.lines && !['EPL', 'LALIGA', 'UCL'].includes(g.league)) || {}).id);
+    if (gid) {
+      await pg.evaluate((id) => { location.hash = '#game/' + id; }, gid); await pg.waitForTimeout(500);
+      const sum = await pg.locator('.leansum').count(), rowsN = await pg.locator('.leansum .leanrow').count();
+      if (!sum || !rowsN) bad('game page is missing the app\'s picks and reasons');
+      await overflow('game page picks');
+      await pg.evaluate(() => { location.hash = ''; }); await pg.waitForTimeout(300);
+    }
   }
 
   // ---- soccer match page shows player props, like the other sports ----

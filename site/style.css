@@ -279,3 +279,20 @@ body.light .warncard { background: #fff7e6; }
 
 .leanrow { border-top: 1px solid var(--line); padding: 8px 0 4px; margin-top: 6px; }
 .leancard > b { display: block; margin-bottom: 2px; }
+
+/* App's lean on game lines: green = likes it, yellow = lean, red = doesn't like it */
+.ob.static.lg { background: rgba(34, 216, 143, 0.16); border-color: var(--green); }
+.ob.static.lg b { color: var(--green); }
+.ob.static.ly { background: rgba(255, 194, 75, 0.14); border-color: var(--amber); }
+.ob.static.ly b { color: var(--amber); }
+.ob.static.lr { background: rgba(255, 97, 112, 0.12); border-color: var(--red); }
+.ob.static.lr b { color: var(--red); }
+.leanwhy { margin: 4px 0 0; padding-left: 16px; }
+.leanwhy li { margin: 2px 0; }
+.leanwhy li:not(.green):not(.red) { color: var(--dim); }
+.legend { display: flex; gap: 10px; flex-wrap: wrap; margin: 2px 2px 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.leansum .dim { color: var(--dim); }
+.leansum > summary { cursor: pointer; list-style: none; line-height: 1.6; }
+.leansum > summary::-webkit-details-marker { display: none; }
+.leansum .leancard .leanrow:first-child { border-top: 1px solid var(--line); }

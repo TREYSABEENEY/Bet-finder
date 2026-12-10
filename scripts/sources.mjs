@@ -13,6 +13,25 @@ export const LEAGUES = {
 };
 export const isSoccer = (lg) => !!LEAGUES[lg]?.soccer;
 
+// ---------------- Team form: finished games this season (for last 10, head-to-head, home/away) ----------------
+export async function espnTeamSchedule(league, teamId, season = null) {
+  const L = LEAGUES[league];
+  const j = await getJSON(`https://site.web.api.espn.com/apis/site/v2/sports/${L.espn}/teams/${teamId}/schedule${season ? `?season=${season}` : ''}`, { name: `ESPN ${league} team schedules` });
+  if (!j) return null;
+  const out = [];
+  for (const e of j.events || []) {
+    const c = e.competitions?.[0]; if (!c || !c.status?.type?.completed) continue;
+    const me = (c.competitors || []).find((x) => String(x.id ?? x.team?.id) === String(teamId));
+    const op = (c.competitors || []).find((x) => x !== me);
+    if (!me || !op) continue;
+    const sc = (x) => Number(x.score?.value ?? x.score?.displayValue ?? x.score);
+    const pf = sc(me), pa = sc(op);
+    if (!Number.isFinite(pf) || !Number.isFinite(pa)) continue;
+    out.push({ id: e.id, date: e.date, home: me.homeAway === 'home', opp: op.team?.abbreviation, oppId: String(op.id ?? op.team?.id), pf, pa });
+  }
+  return out.sort((a, b) => new Date(b.date) - new Date(a.date));
+}
+
 const ymd = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
 
 // ---------------- ESPN: games, DraftKings game lines, weather ----------------
