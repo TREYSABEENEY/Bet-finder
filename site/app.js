@@ -428,7 +428,7 @@ const CATS = [
 const catOf = (stat) => (CATS.find(([, s]) => s.includes(stat)) || ['Other'])[0];
 let bestCat = 'All';
 let openProps = new Set(); // expanded rows
-let gameSection = 'best';
+let gameSection = 'players';
 const route = () => { const m = location.hash.match(/^#game\/(.+)$/); return m ? { game: decodeURIComponent(m[1]) } : {}; };
 
 // One compact line per prop; tap to open the full card.
@@ -807,8 +807,6 @@ setInterval(() => { if (!document.hidden && D?.updated && Date.now() - new Date(
 // ---------- Games (home): live games first, then by start time ----------
 function gameCard(g) {
   const props = (D.props || []).filter((p) => p.gameId === g.id);
-  const best = byEdge(starters(props)).filter((p) => edgeOf(p).edge > 0);
-  const top = best[0];
   const sig = moneySignals(g).length;
   const live = g.state === 'in';
   const L = g.lines || {};
@@ -838,64 +836,42 @@ function gameCard(g) {
   }
   return `<a class="ev ${live ? 'livecard' : ''}" href="#game/${encodeURIComponent(g.id)}">
     <div class="evhead"><span class="lgb">${esc(g.league)}</span>${live ? `<span class="livepill"><span class="dot"></span>LIVE</span> <span>${esc(g.statusText || '')}</span>` : `<span>${when(g)}</span>`}
-      <span class="evmore">${best.length ? `<b>${best.length}</b> best bets` : `${props.filter(available).length} props`} ›</span></div>
+      <span class="evmore">${props.filter(available).length ? 'Props' : 'Game'} ›</span></div>
     <div class="evgrid"><div></div><div class="colh">Spread</div><div class="colh">Total</div><div class="colh">Money</div>
       ${team(g.away, 'away')}${team(g.home, 'home')}
     </div>
     ${(g.splits || []).length ? splitBlock(g, g.league === 'NFL' ? 'Spread' : 'Moneyline', true) : ''}
     <div class="evfoot">
-      ${top ? `<span class="toppick">🔥 ${esc(top.player)} ${edgeOf(top).side === 'Over' ? 'More' : 'Less'} ${edgeOf(top).line} ${esc(top.statLabel)} <b class="green">${pct(edgeOf(top).prob)}</b></span>` : '<span class="small">No picks above break-even yet</span>'}
+      <span class="small">${props.filter(available).length ? `${props.filter(available).length} player props` : 'Player props not posted yet'}</span>
       <span class="evtags">${sig ? `<span class="tag info">${sig} money</span>` : ''}${!live && (g.awayB2B || g.homeB2B) ? '<span class="tag warn">B2B</span>' : ''}${g.weather && !g.indoor ? `<span class="tag info">${esc(g.weather.text)}</span>` : ''}</span>
     </div>
   </a>`;
 }
 // ---------- Today: everything worth a look, on one screen ----------
-function viewToday() {
-  const props = starters((D.props || []).filter(inLeague).filter((p) => !p.live));
-  const best = byEdge(props).filter((p) => edgeOf(p).edge > 0);
-  const mine = new Set(myBooks());
-  const evs = (D.odds?.evs || []).filter(inLeague).filter((x) => new Date(x.start) > Date.now() && mine.has(x.book) && x.ev >= 0.02);
-  const pairs = correlated(best.slice(0, 80));
-  const moves = props.filter((p) => p.role === 'key' && p.dk.openLine != null && p.dk.openLine !== p.dk.line && Math.abs(p.dk.line - p.dk.openLine) >= Math.max(1, 0.08 * p.dk.openLine))
-    .sort((a, b) => Math.abs(b.dk.line - b.dk.openLine) / b.dk.openLine - Math.abs(a.dk.line - a.dk.openLine) / a.dk.openLine);
-  const games = (D.games || []).filter(inLeague).filter((g) => g.state !== 'post' && new Date(g.start) - Date.now() < 24 * 3600e3);
-  const R = D.record?.all;
-  const more = (goto, label) => `<button class="seeall" data-goto="${goto}">${label} ›</button>`;
+// Small status links above the games (yesterday's record, pending bets). No picks here: those are in Best Bets.
+function homeLinks() {
   let h = '';
-  const tipHtml = S.tipDone ? '' : `<div class="card tip"><b>How to use it</b><ul class="small tiplist"><li><span class="green">Green %</span> = better than PrizePicks' break-even. Top picks are ranked by edge.</li><li>Tap <b>More</b> or <b>Less</b> to add a pick to your slip. The slip shows your chance to cash.</li><li>Tap a name for hit rates, matchups and injuries. Always confirm the line before you bet.</li></ul><button class="mini" data-tipdone="1">Got it</button></div>`;
-  h += `<div class="today"><div class="tstat"><b>${games.length}</b><span>games</span></div><div class="tstat"><b class="${best.length ? 'green' : ''}">${best.length}</b><span>edge picks</span></div><div class="tstat"><b class="${evs.length ? 'green' : ''}">${evs.length}</b><span>+EV bets</span></div>${R?.picks ? `<div class="tstat" title="${R.wins}-${R.losses} since tracking began"><b class="${R.winPct >= (D.record.breakeven || 0.542) ? 'green' : 'red'}">${pct(R.winPct)}</b><span>app win rate</span></div>` : ''}</div>`;
-  // Yesterday's results (the app's own graded picks)
   const yd = new Date(Date.now() - 86400e3).toLocaleDateString('en-CA');
   const yrec = (D.record?.recent || []).filter((k) => new Date(k.start).toLocaleDateString('en-CA') === yd && inLeague(k));
   if (yrec.length) { const w = yrec.filter((k) => k.outcome === 'win').length, l = yrec.filter((k) => k.outcome === 'loss').length; h += `<button class="card rowlink" data-goto="log"><b>Yesterday the app's picks went <span class="${w / Math.max(1, w + l) >= 0.542 ? 'green' : 'red'}">${w}-${l}</span></b><span class="small">Full record in My Bets ›</span></button>`; }
-  h += `<div class="between hrow"><h2>Top picks</h2>${best.length > 5 ? more('best', `All ${best.length}`) : ''}</div>`;
-  h += rows(best.slice(0, 5), { showGame: true, why: true }) || noPicksMsg() + fallbackList(8);
-  if (tipHtml) h += tipHtml;
   const pending = bets.filter((b) => b.result === 'pending');
   if (pending.length) h += `<button class="card rowlink" data-goto="log"><b>${pending.length} bet${pending.length > 1 ? 's' : ''} pending</b><span class="small">Tap to see them and mark results ›</span></button>`;
-  if (evs.length) {
-    h += `<div class="between hrow"><h2>Best bets at your sportsbooks</h2>${evs.length > 3 ? more('odds:+EV', `All ${evs.length}`) : ''}</div>`;
-    h += evs.slice(0, 3).map(evCard).join('');
-  }
-  if (pairs.length) {
-    h += `<div class="between hrow"><h2>Best combo</h2>${pairs.length > 1 ? more('best:Pairs', `All ${pairs.length}`) : ''}</div>` + pairCard(pairs[0]);
-  }
-  if (moves.length) {
-    h += `<div class="between hrow"><h2>Big line moves today</h2></div><div class="small" style="margin:-4px 2px 6px">DraftKings moved these since this morning. Money is coming in on one side.</div>` + rows(moves.slice(0, 3), { showGame: true });
-  }
-  // Add to Home Screen hint: once, only in a browser tab (never inside the installed app).
+  return h;
+}
+function homeFooter() {
+  let h = '';
+  if (!S.tipDone) h += `<div class="card tip"><b>How to use it</b><ul class="small tiplist"><li>Tap a game to see every player prop, like your sportsbook. The app's best picks are in the <b>Best Bets</b> tab.</li><li><span class="green">Green %</span> = better than PrizePicks' break-even. Tap <b>More</b> or <b>Less</b> to add a pick to your slip.</li><li>Tap a name for hit rates, matchups and injuries. Always confirm the line before you bet.</li></ul><button class="mini" data-tipdone="1">Got it</button></div>`;
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   if (!standalone && !S.a2hsDone && (ios || deferredInstall)) h += `<div class="card tip"><b>Put Bet Finder on your home screen</b><div class="small" style="margin:4px 0 8px">${ios ? 'In Safari, tap the Share button, then “Add to Home Screen”. It opens like an app and loads faster.' : 'Install it so it opens like an app and loads faster.'}</div>${!ios && deferredInstall ? '<button class="mini" data-install="1">Install</button> ' : ''}<button class="mini" data-a2hsdone="1">Not now</button></div>`;
   h += `<div style="text-align:center;margin:10px 0 4px"><button class="mini" data-share="1">Share Bet Finder with a friend</button></div>`;
   return h;
 }
-
 function viewGames() {
   const all = (D.games || []).filter(inLeague);
   const live = all.filter((g) => g.state === 'in').sort((a, b) => new Date(a.start) - new Date(b.start));
   const upcoming = all.filter((g) => g.state === 'pre').sort((a, b) => new Date(a.start) - new Date(b.start));
-  let h = viewToday();
+  let h = homeLinks();
   const favProps = byEdge((D.props || []).filter(inLeague).filter((p) => isFav(p) && available(p)));
   if (favProps.length) {
     const seen = new Set(); const firstEach = favProps.filter((p) => !seen.has(favKey(p)) && seen.add(favKey(p)));
@@ -906,14 +882,14 @@ function viewGames() {
     const fresh = live.every((g) => g.liveAt && Date.now() - g.liveAt < 60000);
     h += `<h2><span class="dot"></span>Live now</h2><div class="small" style="margin:-4px 2px 8px">${fresh ? 'Scores and DraftKings lines update every 15 seconds. Open a game for live props.' : `Loading live odds… (last full update ${ago} min ago)`}</div>` + live.map(gameCard).join('');
   }
-  if (!upcoming.length && !live.length) return '<div class="empty">No upcoming games found.</div>';
+  if (!upcoming.length && !live.length) return h + `<div class="warncard"><b>No upcoming games for this sport right now</b><div class="small">Pick another sport above, or check back later. The app checks for new games and lines every 5 minutes.</div></div>` + homeFooter();
   let lastDay = null;
   for (const g of upcoming) {
     const day = dayLabel(g.start);
     if (day !== lastDay) { h += `<h2>${day}</h2>`; lastDay = day; }
     h += gameCard(g);
   }
-  return h;
+  return h + homeFooter();
 }
 
 // ---------- One game ----------
@@ -940,8 +916,8 @@ function viewGame(id) {
     if (!props.length) return h + `<h2>Player props</h2><div class="small">${g.state === 'pre' ? 'DraftKings player props for this match aren\'t posted yet. They usually go up a day or two before kickoff.' : 'Player props are shown before kickoff only.'}</div>`;
     h += '<h2>Player props</h2><div class="small" style="margin:0 2px 6px"><span class="tag warn">Estimate</span> DraftKings only prices the Over on soccer props, so chances are estimates.</div>';
   } else if (g.state === 'pre') h += keyNumberNote(g) + factorsCard(g);
-  const sec = soccer && !['best', 'players'].includes(gameSection) ? 'best' : gameSection;
-  h += seg('gsec', soccer ? [['best', `Best Bets (${best.length})`], ['players', 'Players & Props']] : [['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['players', 'Players & Props'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], sec);
+  const sec = soccer && !['best', 'players'].includes(gameSection) ? 'players' : gameSection;
+  h += seg('gsec', soccer ? [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`]] : [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], sec);
 
   if (sec === 'best') {
     if (g.state === 'in') {
@@ -1250,7 +1226,7 @@ function renderView() {
     inp.addEventListener('input', () => { playerQuery = inp.value; const pos = inp.selectionStart; render(); const n = $('#playerSearch'); n.focus(); n.setSelectionRange(pos, pos); });
   }
 }
-window.addEventListener('hashchange', () => { if (route().game) gameSection = 'best'; render(); scrollTo(0, 0); liveTick(); });
+window.addEventListener('hashchange', () => { if (route().game) gameSection = 'players'; render(); scrollTo(0, 0); liveTick(); });
 
 // ---------- Events ----------
 $('#slipbar').addEventListener('click', openSlip);

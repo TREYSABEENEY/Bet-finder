@@ -241,7 +241,15 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
 
   // ---- Today panel on the home screen ----
   await tap('#tabs [data-tab="games"]', 'games');
-  { const txt = await pg.locator('#view').innerText(); if (!/top picks/i.test(txt)) bad('Today panel (Top picks) missing on home'); else note('Today panel shown'); }
+  {
+    // Home is games first, like a sportsbook: no "Top picks" block above the games.
+    const txt = await pg.locator('#view').innerText();
+    if (/top picks/i.test(txt)) bad('Top picks still shown on home (they belong in Best Bets)');
+    const firstCard = await pg.evaluate(() => { const v = document.querySelector('#view'); const g = v.querySelector('a.ev'); const p = v.querySelector('.prow'); if (!g) return 'none'; if (!p) return 'games'; return g.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING ? 'games' : 'props'; });
+    if (firstCard === 'props' && !(await pg.evaluate(() => favs.size))) bad('home shows props before the games');
+    if (firstCard === 'none' && !/no upcoming games/i.test(txt)) bad('home shows no games and no message');
+    note(`home: ${await pg.locator('#view a.ev').count()} game cards, first block = ${firstCard}`);
+  }
   if (await pg.locator('[data-tipdone]').count()) { await tap('[data-tipdone]', 'tip got it'); if (await pg.locator('[data-tipdone]').count()) bad('how-to card did not close'); }
   if (await pg.locator('.seeall').count()) { await tap('.seeall', 'see all'); note('see-all link works'); await tap('#tabs [data-tab="games"]', 'games'); }
 
@@ -252,7 +260,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     const ctx2 = await b.newContext({ ...devices['iPhone 13'] }); const p2 = await ctx2.newPage();
     await p2.goto(URL); await p2.waitForTimeout(2500); // first visit saves data
     await p2.reload(); const t0 = Date.now();
-    await p2.waitForSelector('.prow, a.ev, .empty', { timeout: 8000 }).catch(() => {});
+    await p2.waitForSelector('.prow, a.ev, .empty, .warncard', { timeout: 8000 }).catch(() => {});
     note(`second open: content after ${Date.now() - t0} ms`);
     await ctx2.close();
   }
