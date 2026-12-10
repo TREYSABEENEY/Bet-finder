@@ -873,7 +873,7 @@ function viewGames() {
   const live = all.filter((g) => g.state === 'in').sort((a, b) => new Date(a.start) - new Date(b.start));
   const upcoming = all.filter((g) => g.state === 'pre').sort((a, b) => new Date(a.start) - new Date(b.start));
   let h = homeLinks();
-  if (all.some((g) => g.state === 'pre' && g.lines)) h += `<div class="legend small"><span><i style="background:var(--green)"></i>App likes it</span><span><i style="background:var(--amber)"></i>Slight lean</span><span><i style="background:var(--red)"></i>Doesn't like it</span><span>Tap a game for why</span></div>`;
+  if (all.some((g) => g.state === 'pre' && g.lines)) h += `<div class="legend small"><span><i style="background:var(--green)"></i>App likes it</span><span><i style="background:var(--amber)"></i>Slight lean</span><span>Tap a game for why</span></div>`;
   const favProps = byEdge((D.props || []).filter(inLeague).filter((p) => isFav(p) && available(p)));
   if (favProps.length) {
     const seen = new Set(); const firstEach = favProps.filter((p) => !seen.has(favKey(p)) && seen.add(favKey(p)));
@@ -1017,7 +1017,6 @@ function leanColors(g) {
     const strong = l.label === 'Lean' || l.label === 'Strong favorite', mild = l.label === 'Slight lean' || l.label === 'Favored';
     if (!strong && !mild) continue;
     c[`${l.name}|${l.key}`] = strong ? 'lg' : 'ly';
-    if (strong && l.otherKey) c[`${l.name}|${l.otherKey}`] = 'lr';
   }
   return c;
 }

@@ -302,6 +302,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
       await pg.evaluate((id) => { location.hash = '#game/' + id; }, gid); await pg.waitForTimeout(500);
       const sum = await pg.locator('.leansum').count(), rowsN = await pg.locator('.leansum .leanrow').count();
       if (!sum || !rowsN) bad('game page is missing the app\'s picks and reasons');
+      if (colors.red) bad('red highlight still shown on game cards');
       await overflow('game page picks');
       await pg.evaluate(() => { location.hash = ''; }); await pg.waitForTimeout(300);
     }
