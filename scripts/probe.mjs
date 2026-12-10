@@ -1,21 +1,14 @@
-// Diagnostic: shapes of ESPN soccer milestone / goalscorer prop items.
-const code = 'eng.1';
-const sb = await (await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/${code}/scoreboard?dates=20261213`)).json();
-const e = sb.events[0];
-const all = [];
-for (let page = 1; page <= 3; page++) {
-  const j = await (await fetch(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${code}/events/${e.id}/competitions/${e.id}/odds/100/propBets?limit=1000&page=${page}`)).json();
-  all.push(...(j.items || [])); if (page >= (j.pageCount || 1)) break;
+// Diagnostic: NFL prop items for the next game, all price fields, plus the odds summary for the event.
+const nf = await (await fetch('https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard')).json();
+const ne = nf.events.find((e) => e.status?.type?.state === 'pre');
+const base = `https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/events/${ne.id}/competitions/${ne.id}/odds`;
+const o = await (await fetch(base)).json();
+console.log('NFLP', ne.shortName, ne.date, 'providers', JSON.stringify((o.items || []).map((i) => [i.provider?.id, i.provider?.name])));
+for (const pid of (o.items || []).map((i) => i.provider?.id)) {
+  const r = await fetch(`${base}/${pid}/propBets?limit=1000`); const j = r.ok ? await r.json() : null;
+  const its = j?.items || [];
+  const shapes = {}; for (const it of its) { const k = Object.keys(it.current || {}).sort().join('+') + '|' + Object.keys(it.odds || {}).sort().join('+'); shapes[k] = (shapes[k] || 0) + 1; }
+  console.log('NFLP provider', pid, r.status, 'count', j?.count, 'shapes', JSON.stringify(shapes));
+  const ex = its.find((i) => /Passing Yards/.test(i.type?.name || '')); if (ex) { const { competition, provider, ...rest } = ex; console.log('NFLPITEM', JSON.stringify(rest).slice(0, 900)); }
+  const ex2 = its.find((i) => i.odds || i.current?.over); if (ex2) { const { competition, provider, ...rest } = ex2; console.log('NFLPPRICED', JSON.stringify(rest).slice(0, 900)); }
 }
-console.log('SH', e.shortName, all.length);
-const seen = {};
-for (const it of all) {
-  const t = it.type?.name; seen[t] = (seen[t] || 0) + 1;
-  if (/Shots on Target Milestones|Shots Milestones|Anytime Goalscorer|Assists Milestones|Goalkeeper Saves|Saves/.test(t) && seen[t] <= 4) { const { competition, provider, ...rest } = it; console.log('SHITEM', JSON.stringify(rest).slice(0, 600)); }
-}
-console.log('SHTYPES', JSON.stringify(seen));
-const a = await (await fetch('https://sports.core.api.espn.com/v2/sports/soccer/leagues/eng.1/seasons/2026/athletes/72487')).json();
-console.log('SHATH', a.displayName, a.team?.$ref, a.position?.abbreviation);
-const gl = await (await fetch('https://site.web.api.espn.com/apis/common/v3/sports/soccer/eng.1/athletes/72487/gamelog')).json();
-console.log('SHGL', JSON.stringify(gl.names || gl.labels), JSON.stringify(Object.keys(gl)), JSON.stringify(gl.seasonTypes?.[0]?.categories?.[0]?.events?.slice?.(0, 2) || '').slice(0, 500));
-console.log('SHGLEV', JSON.stringify(Object.values(gl.events || {})[0] || '').slice(0, 400));
