@@ -504,6 +504,15 @@ const props = dkProps.map((p) => {
     seenFirst: first ? { line: first[1], fairOver: first[2] } : null,
   };
 });
+// Games where prices came from The Odds API: stats it doesn't cover (longest reception, kicking points...) still have
+// no price. Drop those instead of showing "DraftKings hasn't posted" on a game DraftKings has clearly priced.
+{
+  const before = props.length;
+  for (let i = props.length - 1; i >= 0; i--) { const p = props[i]; if (p.dk.over == null && backfill[p.league]?.[p.gameId]) props.splice(i, 1); }
+  if (before !== props.length) console.log(`Price backfill: hid ${before - props.length} props with no price in backfilled games`);
+  const noTeam = props.filter((p) => !p.team).slice(0, 5).map((p) => `${p.league} ${p.player} (${p.athleteId}) game ${p.gameId}`);
+  if (noTeam.length) console.log('Props with no team:', noTeam.join(' | '));
+}
 // Who matters: starters / regulars get "key", deep bench gets "bench".
 const avgOf = (lg, id, col) => {
   const g = (logs[lg]?.[id]?.games || []).slice(0, 10).map((x) => x[col]).filter((v) => v != null);
