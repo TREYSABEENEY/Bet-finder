@@ -147,9 +147,9 @@ for (const lg of leagues) {
   const pregameDue = ppStore[lg]?.day === dayKey && ppStore[lg]?.pregame !== dayKey && Number.isFinite(firstStart)
     && firstStart - now < 75 * 60e3 && firstStart - now > 15 * 60e3 && spareCredits >= PP_DAILY_CREDITS && PP_MARKETS[lg]?.length;
   if (ODDS_KEY && (pregameDue || ((ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= 18))) {
-    // Spend no more than the month's credits allow: keep 50 at month end, split across the PrizePicks sports with games today.
-    const ppLeaguesToday = Math.max(1, leagues.filter((x) => PP_MARKETS[x]?.length).length - 1);
-    const allowance = Math.floor(((state.creditsLeft ?? 0) - 50) / Math.max(1, (endM - now) / (24 * HOUR)) / ppLeaguesToday);
+    // Spend no more than the month's credits allow: keep 50 at month end. (NFL pulls mostly land on Sundays,
+    // so a per-league daily allowance averages out over the week.)
+    const allowance = Math.floor(((state.creditsLeft ?? 0) - 50) / Math.max(1, (endM - now) / (24 * HOUR)));
     const cap = Math.max(0, Math.min(PP_DAILY_CREDITS, allowance));
     if (state.creditsLeft != null && cap < PP_DAILY_CREDITS) console.log(`PrizePicks pull ${lg}: capped at ${cap} credits to stay on budget`);
     const pp = await oddsApiPrizePicks(lg, ODDS_KEY, cap);
