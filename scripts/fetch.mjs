@@ -146,14 +146,21 @@ for (const lg of leagues) {
   const spareCredits = (state.creditsLeft ?? 0) - 40 - Math.max(1, (endM - now) / (24 * HOUR)) * 16;
   const pregameDue = ppStore[lg]?.day === dayKey && ppStore[lg]?.pregame !== dayKey && Number.isFinite(firstStart)
     && firstStart - now < 75 * 60e3 && firstStart - now > 15 * 60e3 && spareCredits >= PP_DAILY_CREDITS && PP_MARKETS[lg]?.length;
-  if (ODDS_KEY && (pregameDue || ((ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= 18))) {
+  // Thin morning pull (PrizePicks posts most lines later in the day): one retry 3+ hours later if the budget allows.
+  const ppCost = ppStore[lg]?.spent ?? Math.min(PP_DAILY_CREDITS, lgGames.filter((g) => g.state === 'pre' && new Date(g.start) - now < 30 * HOUR).length * (PP_MARKETS[lg]?.length || 0));
+  const thin = ppStore[lg]?.day === dayKey && !ppStore[lg]?.retried && ppCost > 0 && (ppStore[lg]?.lines?.length || 0) < 6 * ppCost
+    && now - new Date(ppStore[lg].at) > 3 * HOUR && Number.isFinite(firstStart) && firstStart - now > 30 * 60e3
+    && ((state.creditsLeft ?? 0) - 50) / Math.max(1, (endM - now) / (24 * HOUR)) >= ppCost;
+  if (ODDS_KEY && (pregameDue || thin || ((ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= 18))) {
+    if (thin) console.log(`PrizePicks pull ${lg}: retrying, morning pull had only ${ppStore[lg].lines.length} lines`);
     // Spend no more than the month's credits allow: keep 50 at month end. (NFL pulls mostly land on Sundays,
     // so a per-league daily allowance averages out over the week.)
     const allowance = Math.floor(((state.creditsLeft ?? 0) - 50) / Math.max(1, (endM - now) / (24 * HOUR)));
     const cap = Math.max(0, Math.min(PP_DAILY_CREDITS, allowance));
     if (state.creditsLeft != null && cap < PP_DAILY_CREDITS) console.log(`PrizePicks pull ${lg}: capped at ${cap} credits to stay on budget`);
     const pp = await oddsApiPrizePicks(lg, ODDS_KEY, cap);
-    ppStore[lg] = { day: dayKey, at: t, lines: pp.lines, books: pp.books, ud: pp.udLines, pregame: pregameDue ? dayKey : ppStore[lg]?.pregame };
+    const wasToday = ppStore[lg]?.day === dayKey;
+    ppStore[lg] = { day: dayKey, at: t, lines: pp.lines, books: pp.books, ud: pp.udLines, spent: pp.spent, pregame: pregameDue ? dayKey : ppStore[lg]?.pregame, retried: thin || (wasToday && ppStore[lg]?.retried) };
     state.ppPulled[lg] = dayKey;
     if (pp.remaining != null && Number.isFinite(pp.remaining)) state.creditsLeft = pp.remaining;
   }
