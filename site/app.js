@@ -705,7 +705,7 @@ function viewOdds() {
 }
 
 // =================== Live odds straight from ESPN (DraftKings), on the phone ===================
-const ESPN_PATH = { NBA: 'basketball/nba', NFL: 'football/nfl', NHL: 'hockey/nhl', EPL: 'soccer/eng.1', LALIGA: 'soccer/esp.1', UCL: 'soccer/uefa.champions' };
+const ESPN_PATH = { NBA: 'basketball/nba', NFL: 'football/nfl', NHL: 'hockey/nhl', EPL: 'soccer/eng.1', LALIGA: 'soccer/esp.1', UCL: 'soccer/uefa.champions', NCAAB: 'basketball/mens-college-basketball', NCAAF: 'football/college-football' };
 const CORE_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl' };
 let liveTimer = null, liveBusy = false;
 const impl = (a) => (a == null ? null : a < 0 ? -a / (-a + 100) : 100 / (a + 100));
@@ -720,7 +720,7 @@ const amer = (v) => { if (v == null) return null; if (typeof v === 'number') ret
 async function refreshScoreboard(league, list) {
   const bust = Math.floor(Date.now() / 10000);
   try {
-    const r = await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/${ESPN_PATH[league]}/scoreboard?_=${bust}`);
+    const r = await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/${ESPN_PATH[league]}/scoreboard?${{ NCAAB: 'groups=50&limit=400&', NCAAF: 'groups=80&limit=400&' }[league] || ''}_=${bust}`);
     if (!r.ok) return;
     const j = await r.json();
     for (const e of j.events || []) {

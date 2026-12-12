@@ -91,7 +91,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
         if (!ok) bad('Soccer chip not highlighted on ' + lg);
       }
     }
-    for (const lg of ['ALL', 'NBA', 'NFL', 'NHL']) {
+    for (const lg of ['ALL', 'NBA', 'NFL', 'NHL', 'NCAAB', 'NCAAF']) {
       await tap(`#leagueChips [data-lg="${lg}"]`, `league ${lg}`);
       for (const tab of ['games', 'best', 'odds', 'players', 'log']) {
         await tap(`#tabs [data-tab="${tab}"]`, `tab ${tab}`);
@@ -320,6 +320,27 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
       if (!sum || !rowsN) bad('game page is missing the app\'s picks and reasons');
       if (colors.red) bad('red highlight still shown on game cards');
       await overflow('game page picks');
+      await pg.evaluate(() => { location.hash = ''; }); await pg.waitForTimeout(300);
+    }
+  }
+
+  // ---- college: own tabs, kept off the All board, game page has picks and no Players tab ----
+  {
+    const cnt = await pg.evaluate(() => ({ cbb: D.games.filter((g) => g.league === 'NCAAB').length, cfb: D.games.filter((g) => g.league === 'NCAAF').length }));
+    note(`College games: ${JSON.stringify(cnt)}`);
+    if (!cnt.cbb && !cnt.cfb) bad('no college games in the data');
+    await pg.evaluate(() => { S.league = 'ALL'; location.hash = ''; render(); }); await pg.waitForTimeout(300);
+    const leak = await pg.evaluate(() => [...document.querySelectorAll('#view .lgb')].filter((e) => /College/.test(e.textContent)).length);
+    if (leak) bad(`${leak} college games on the All board`);
+    const cg = await pg.evaluate(() => (D.games.find((g) => ['NCAAB', 'NCAAF'].includes(g.league) && g.state === 'pre' && g.lines) || {}).id);
+    if (cg) {
+      await pg.evaluate((id) => { location.hash = '#game/' + id; }, cg); await pg.waitForTimeout(500);
+      const info = await pg.evaluate(() => ({ sum: document.querySelectorAll('.leansum .leanrow').length, players: [...document.querySelectorAll('[data-gsec]')].some((b) => b.dataset.gsec === 'players'), on: (document.querySelector('[data-gsec].on') || {}).dataset?.gsec, txt: document.querySelector('#view').innerText }));
+      if (!info.sum) bad('college game page is missing the picks and reasons');
+      if (info.players) bad('college game page shows a Players tab with nothing in it');
+      if (/undefined|NaN/.test(info.txt)) bad('college game page shows undefined/NaN');
+      note(`College game page: ${info.sum} picks, tab ${info.on}`);
+      for (const sec of ['teams', 'money', 'injuries']) { await tap(`[data-gsec="${sec}"]`, 'college ' + sec); await empty('college game/' + sec); await overflow('college game/' + sec); }
       await pg.evaluate(() => { location.hash = ''; }); await pg.waitForTimeout(300);
     }
   }

@@ -185,7 +185,7 @@ export async function espnInjuries(league) {
 
 // ---------------- DraftKings player props, via ESPN (ESPN shows DraftKings odds, provider 100) ----------------
 // Each prop comes as two items in a row: Over first, then Under (checked against The Odds API on 2026-12-07).
-const SPORT_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl', EPL: 'soccer/leagues/eng.1', LALIGA: 'soccer/leagues/esp.1', UCL: 'soccer/leagues/uefa.champions' };
+const SPORT_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl', NHL: 'hockey/leagues/nhl', EPL: 'soccer/leagues/eng.1', LALIGA: 'soccer/leagues/esp.1', UCL: 'soccer/leagues/uefa.champions', NCAAB: 'basketball/leagues/mens-college-basketball', NCAAF: 'football/leagues/college-football' };
 // DraftKings prop names -> our stat codes, shared with the app so it can read live props on the phone.
 export const dkTypeMap = {};
 export async function espnDraftKingsProps(league, gameIds) {
