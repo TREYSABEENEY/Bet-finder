@@ -136,7 +136,7 @@ for (const lg of leagues) {
         console.log(`Price backfill ${lg} ${g.away.abbr} @ ${g.home.abbr}: ${res.books.filter((b) => b.book === 'draftkings').length} DraftKings prices, ${res.books.length} book prices, credits left ${state.creditsLeft}`);
       }
     }
-    for (const [id, b] of Object.entries(bf)) if (now - new Date(b.at) <= 18 * HOUR) bookLines.push(...b.books.map((x) => ({ ...x, gameId: id })));
+    for (const [id, b] of Object.entries(bf)) if (now - new Date(b.at) <= 30 * HOUR) bookLines.push(...b.books.map((x) => ({ ...x, gameId: id })));
   }
 
   // PrizePicks lines via The Odds API: once per game day per league (after 7am PT), within the daily credit budget.
@@ -702,7 +702,7 @@ for (const lg of leagues) {
 {
   const groups = new Map(), propOf = new Map();
   for (const b of bookLines) {
-    if (b.at && now - new Date(b.at) > 18 * HOUR) continue; // old snapshot: not a fair yardstick any more
+    if (b.at && now - new Date(b.at) > 30 * HOUR) continue; // old snapshot: not a fair yardstick any more (DraftKings' own row is refreshed below)
     const k = `${b.league}|${b.key}|${b.stat}`;
     if (!groups.has(k)) {
       const p = props.find((x) => x.league === b.league && x.key === b.key && x.stat === b.stat);
