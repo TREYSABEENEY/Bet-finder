@@ -684,6 +684,8 @@ const boardAt = {};
 for (const lg of leagues) {
   const st = boardStore[lg];
   if (!st?.events) continue;
+  // Prices older than 18 hours aren't shown or used: lines move too much for an old snapshot to be a fair yardstick.
+  if (!st.at || now - new Date(st.at) > 18 * HOUR) continue;
   boardAt[lg] = st.at;
   for (const ev of st.events) {
     if (new Date(ev.commence_time) <= now) continue; // started: these pregame prices are gone

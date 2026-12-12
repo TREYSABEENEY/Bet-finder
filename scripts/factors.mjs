@@ -8,7 +8,11 @@ const ESPN = { NBA: 'basketball/nba', NFL: 'football/nfl' };
 // ---------- Weather: Open-Meteo (free, no key) ----------
 export async function addWeather(games, cache) {
   const out = games.filter((g) => (g.league === 'NFL' || g.league === 'NCAAF') && g.state === 'pre' && g.indoor === false && g.city && new Date(g.start) - Date.now() < 6 * 86400e3);
+  cache.wx ||= {};
+  for (const [id, v] of Object.entries(cache.wx)) if (Date.now() - Date.parse(v.at) > 12 * 3600e3) delete cache.wx[id];
   await pool(out, 4, async (g) => {
+    // If this run's forecast call fails, keep the last good forecast (up to 12 hours old) instead of dropping it.
+    if (cache.wx[g.id]) g.wx = cache.wx[g.id];
     const [city, state] = g.city.split(', ');
     let loc = cache.geo[g.city];
     if (!loc) {
@@ -35,7 +39,7 @@ export async function addWeather(games, cache) {
     if (wx.temp <= 20) notes.push(`Very cold (${wx.temp}°F)`);
     wx.notes = notes;
     wx.impact = wx.wind >= 15 || wx.snow >= 0.5 || (wx.rain >= 0.1 && wx.rainChance >= 60);
-    g.wx = wx;
+    g.wx = wx; cache.wx[g.id] = wx;
   });
 }
 const STATES = { AL: 'Alabama', AZ: 'Arizona', CA: 'California', CO: 'Colorado', FL: 'Florida', GA: 'Georgia', IL: 'Illinois', IN: 'Indiana', LA: 'Louisiana', MA: 'Massachusetts', MD: 'Maryland', MI: 'Michigan', MN: 'Minnesota', MO: 'Missouri', NC: 'North Carolina', NJ: 'New Jersey', NV: 'Nevada', NY: 'New York', OH: 'Ohio', PA: 'Pennsylvania', TN: 'Tennessee', TX: 'Texas', WA: 'Washington', WI: 'Wisconsin' };
