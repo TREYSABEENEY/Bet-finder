@@ -739,7 +739,7 @@ const record = {
     return Object.entries(g).map(([cat, list]) => ({ cat, s: summarize(list) })).filter((x) => x.s.clvN >= 100 && x.s.clvAvg < 0)
       .map((x) => ({ cat: x.cat, n: x.s.clvN, clv: x.s.clvAvg, winPct: x.s.winPct }));
   })(),
-  recent: allPicks.filter((k) => k.result && k.result.outcome !== 'void').sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 40)
+  recent: allPicks.filter((k) => k.result && k.result.outcome !== 'void').sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 200)
     .map((k) => ({ player: k.player, league: k.league, stat: k.statLabel, side: k.side, line: k.line, prob: k.prob, close: k.close?.prob ?? null, value: k.result.value, outcome: k.result.outcome, start: k.start })),
 };
 

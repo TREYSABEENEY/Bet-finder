@@ -280,6 +280,20 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     await tap('#tabs [data-tab="best"]', 'best'); await tap('.prow .star.on', 'unfavorite');
   }
 
+  // ---- My Bets: graded picks follow the sport tab ----
+  {
+    await pg.evaluate(() => { location.hash = ''; S.league = 'NHL'; S.tab = 'log'; render(); }); await pg.waitForTimeout(400);
+    const leak = await pg.evaluate(() => {
+      const txt = [...document.querySelectorAll('#view details')].map((d) => d.textContent).join(' ');
+      const others = (D.record?.recent || []).filter((k) => k.league !== 'NHL').map((k) => k.player);
+      const nhl = new Set((D.record?.recent || []).filter((k) => k.league === 'NHL').map((k) => k.player));
+      return [...new Set(others.filter((n) => !nhl.has(n) && txt.includes(n)))].slice(0, 3);
+    });
+    if (leak.length) bad(`My Bets NHL tab shows other sports' graded picks: ${leak.join(', ')}`);
+    else note('My Bets graded picks follow the sport tab');
+    await pg.evaluate(() => { S.league = 'ALL'; S.tab = 'games'; render(); });
+  }
+
   // ---- game leans: over/under, spread, winner ----
   {
     await pg.evaluate(() => { location.hash = ''; S.league = 'ALL'; render(); });

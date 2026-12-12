@@ -1233,8 +1233,14 @@ function appRecord() {
   const R = D?.record;
   if (!R || !R.all?.picks) return `<h2>The app's record</h2><div class="note">Starting today, every pick the app shows is saved and graded after the game. Check back tomorrow for its first results.</div>`;
   const line = (name, r) => !r || !r.picks ? '' : `<tr><td>${esc(name)}</td><td class="num">${r.wins}-${r.losses}${r.pushes ? '-' + r.pushes : ''}</td><td class="num ${r.winPct == null ? '' : r.winPct >= R.breakeven ? 'green' : 'red'}">${r.winPct == null ? '–' : pct(r.winPct, 1)}</td><td class="num">${r.beatClose == null ? '–' : pct(r.beatClose)}</td><td class="num">${r.pending}</td></tr>`;
-  const a = R.all;
-  return `<h2>The app's record</h2><div class="card">
+  // When a sport tab is picked, the headline record and the graded list are for that sport only.
+  const lg = S.league === 'ALL' ? null : S.league;
+  const socLg = lg === 'SOCCER' || SOCCER.has(lg);
+  const a = !lg ? R.all : socLg ? null : R.byLeague?.[lg];
+  const recent = (R.recent || []).filter(inLeague);
+  const sportName = lg ? (lg === 'SOCCER' ? 'soccer' : LEAGUE_NAME[lg] || lg) : '';
+  if (lg && !a?.picks) return `<h2>The app's record${sportName ? ` · ${esc(sportName)}` : ''}</h2><div class="note">No graded ${esc(sportName)} picks yet.${socLg ? ' Soccer props are estimates, so they aren\'t tracked.' : ''} Pick "All" above to see the full record.</div>`;
+  return `<h2>The app's record${sportName ? ` · ${esc(sportName)}` : ''}</h2><div class="card">
     <div class="small">Every pick that beat 54.2% when it showed up, since ${esc(new Date(R.since).toLocaleDateString([], { month: 'short', day: 'numeric' }))}. Picks need to win more than ${pct(R.breakeven, 1)} to make money on 5 or 6-pick Flex.</div>
     <div class="stats" style="margin-top:8px;grid-template-columns:repeat(3,1fr)">
       <div><div class="small">Won</div><div class="big ${a.winPct == null ? '' : a.winPct >= R.breakeven ? 'green' : 'red'}">${a.winPct == null ? '–' : pct(a.winPct, 1)}</div></div>
@@ -1242,10 +1248,10 @@ function appRecord() {
       <div><div class="small">Beat the closing line</div><div class="big">${a.beatClose == null ? '–' : pct(a.beatClose)}</div></div>
     </div>
     <table style="margin-top:8px"><tr><th></th><th class="num">W-L</th><th class="num">Won</th><th class="num">Beat close</th><th class="num">Pending</th></tr>
-      ${line('Last 7 days', R.week)}${Object.entries(R.byLeague || {}).map(([k, r]) => line(k, r)).join('')}${line('Overs', R.bySide?.Over)}${line('Unders', R.bySide?.Under)}${line('Other books checked', R.byBooks?.checked)}${line('DraftKings only', R.byBooks?.dkOnly)}
+      ${lg ? '' : line('Last 7 days', R.week) + Object.entries(R.byLeague || {}).map(([k, r]) => line(k, r)).join('') + line('Overs', R.bySide?.Over) + line('Unders', R.bySide?.Under) + line('Other books checked', R.byBooks?.checked) + line('DraftKings only', R.byBooks?.dkOnly)}${lg ? line(sportName + ' all time', a) : ''}
     </table>
     <div class="small" style="margin-top:6px">Beating the closing line means the odds moved toward the pick before the game. It's the best early sign the picks are good, because wins and losses take hundreds of picks to mean anything.</div>
-    ${R.recent?.length ? `<details style="margin-top:8px"><summary>Recent graded picks</summary><table>${R.recent.map((k) => `<tr><td>${esc(k.player)} ${k.side === 'Over' ? 'More' : 'Less'} ${k.line} ${esc(k.stat)}</td><td class="num">${k.value ?? '–'}</td><td class="num ${k.outcome === 'win' ? 'green' : k.outcome === 'loss' ? 'red' : ''}">${k.outcome === 'win' ? 'W' : k.outcome === 'loss' ? 'L' : 'P'}</td></tr>`).join('')}</table></details>` : ''}
+    ${recent.length ? `<details style="margin-top:8px"><summary>Recent graded picks${lg ? ` (${esc(sportName)})` : ''}</summary><table><tr><th>Pick</th><th class="num">Final</th><th class="num">Result</th></tr>${recent.slice(0, 40).map((k) => `<tr><td>${esc(k.player)} ${k.side === 'Over' ? 'More' : 'Less'} ${k.line} ${esc(k.stat)}</td><td class="num">${k.value ?? '–'}</td><td class="num ${k.outcome === 'win' ? 'green' : k.outcome === 'loss' ? 'red' : ''}">${k.outcome === 'win' ? 'W' : k.outcome === 'loss' ? 'L' : 'P'}</td></tr>`).join('')}</table><div class="small" style="margin-top:4px">Final = what the player actually got in the game. W/L = whether the pick hit that line.</div></details>` : ''}
   </div>`;
 }
 
