@@ -1,6 +1,7 @@
 // The data job. GitHub runs this on a schedule, then publishes the website with fresh data.
 // Output: site/data/latest.json (what the app reads). Cache + history live in data/ (kept between runs).
 import fs from 'node:fs';
+import vm from 'node:vm';
 import path from 'node:path';
 import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig, sameGame } from './lib.mjs';
 import { gameMarkets, propMarkets, scan } from './ev.mjs';
@@ -210,7 +211,7 @@ async function collegeLeague(lg) {
   const lists = await Promise.all(days.map((d) => espnGames(lg, d)));
   const all = [];
   for (const g of lists.flat()) if (!all.find((x) => x.id === g.id)) all.push(g);
-  const lgGames = all.filter((g) => g.lines || g.state === 'in');
+  const lgGames = all.filter((g) => g.lines || g.state !== 'pre'); // finished games stay so game picks can be graded
   await pool(lgGames.filter((g) => g.state !== 'post' && new Date(g.start) - now < 36 * HOUR), 6, async (g) => {
     const cur = await espnLiveLines(lg, g.id);
     if (cur && (cur.homeML != null || cur.spread != null)) g.lines = cur;
@@ -843,6 +844,59 @@ families.push({ name: 'Betting splits rows read', ok: splits.rows.length > 0, st
   } catch (e) { console.log('Game factors failed:', e.message); }
   writeJSON(ff, fc);
 }
+
+// ---------------- Game picks (total, spread, winner): log the last pregame pick, grade it after the final ----------------
+// Uses site/lean.js, the exact code the app runs, so the record matches what people saw.
+const GP_F = path.join(DATA, 'game-picks.json');
+let gamePicks = readJSON(GP_F, null);
+if (!gamePicks) {
+  try {
+    const r = await fetch('https://treysabeeney.github.io/Bet-finder/data/game-picks.json', { signal: AbortSignal.timeout(15000) });
+    gamePicks = r.ok ? await r.json() : {};
+  } catch { gamePicks = {}; }
+}
+let gameRecord = null;
+try {
+  const leanCtx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'site', 'lean.js'), 'utf8'), leanCtx);
+  for (const g of games) {
+    if (g.state !== 'pre' || !g.lines || new Date(g.start) <= now) continue;
+    for (const l of leanCtx.gameLeanCore(g, odds.screen) || []) {
+      const pt = l.name === 'Total' ? Number(String(l.side).split(' ').pop()) : l.name === 'Spread' ? (/PK$/.test(l.side) ? 0 : Number(String(l.side).split(' ').pop())) : null;
+      if (l.name !== 'Winner' && !Number.isFinite(pt)) continue;
+      gamePicks[`${g.id}|${l.name}`] = { league: g.league, gameId: g.id, game: `${g.away.abbr} @ ${g.home.abbr}`, start: g.start, market: l.name, side: l.side, key: l.key, label: l.label, prob: round(l.prob), pt, t };
+    }
+  }
+  const byId = new Map(games.map((g) => [g.id, g]));
+  for (const [id, k] of Object.entries(gamePicks)) {
+    if (now - new Date(k.start) > 120 * 24 * HOUR) { delete gamePicks[id]; continue; }
+    if (k.result) continue;
+    const g = byId.get(k.gameId);
+    const hs = Number(g?.home?.score), as = Number(g?.away?.score);
+    if (g && g.state === 'post' && Number.isFinite(hs) && Number.isFinite(as)) {
+      let d;
+      if (k.market === 'Total') d = (hs + as - k.pt) * (k.key === 'over' ? 1 : -1);
+      else if (k.market === 'Spread') d = (k.key === 'home' ? hs - as : as - hs) + k.pt;
+      else d = k.key === 'home' ? hs - as : as - hs; // a soccer draw is a loss for a "to win" pick
+      k.result = { home: hs, away: as, outcome: d > 0 ? 'win' : d < 0 ? 'loss' : 'push' };
+    } else if (now - new Date(k.start) > 4 * 24 * HOUR) k.result = { outcome: 'void' };
+  }
+  const done = Object.values(gamePicks).filter((k) => k.result && ['win', 'loss', 'push'].includes(k.result.outcome));
+  const tally = (list) => { const w = list.filter((k) => k.result.outcome === 'win').length, l = list.filter((k) => k.result.outcome === 'loss').length;
+    return { w, l, p: list.length - w - l, winPct: w + l ? round(w / (w + l)) : null, said: list.length ? round(list.reduce((s, k) => s + k.prob, 0) / list.length) : null }; };
+  const groups = {};
+  for (const k of done) (groups[`${k.league}|${k.market}|${k.label}`] ||= []).push(k);
+  gameRecord = {
+    graded: done.length, pending: Object.values(gamePicks).filter((k) => !k.result).length,
+    byGroup: Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, tally(v)])),
+    recent: done.sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 150)
+      .map((k) => ({ league: k.league, game: k.game, start: k.start, market: k.market, side: k.side, label: k.label, prob: k.prob, outcome: k.result.outcome, score: `${k.result.away}-${k.result.home}` })),
+  };
+  console.log(`Game picks: ${gameRecord.graded} graded, ${gameRecord.pending} pending`);
+} catch (e) { console.log('Game picks failed:', e.message); }
+writeJSON(GP_F, gamePicks);
+writeJSON(path.join(OUT, 'game-picks.json'), gamePicks);
+record.games = gameRecord;
 
 const latest = {
   updated: t,
