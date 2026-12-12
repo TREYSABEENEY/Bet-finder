@@ -136,7 +136,7 @@ for (const lg of leagues) {
         console.log(`Price backfill ${lg} ${g.away.abbr} @ ${g.home.abbr}: ${res.books.filter((b) => b.book === 'draftkings').length} DraftKings prices, ${res.books.length} book prices, credits left ${state.creditsLeft}`);
       }
     }
-    for (const [id, b] of Object.entries(bf)) bookLines.push(...b.books.map((x) => ({ ...x, gameId: id })));
+    for (const [id, b] of Object.entries(bf)) if (now - new Date(b.at) <= 18 * HOUR) bookLines.push(...b.books.map((x) => ({ ...x, gameId: id })));
   }
 
   // PrizePicks lines via The Odds API: once per game day per league (after 7am PT), within the daily credit budget.
@@ -700,16 +700,29 @@ for (const lg of leagues) {
 }
 // Props: the once-a-day multi-book prices from the PrizePicks pull.
 {
-  const groups = new Map();
+  const groups = new Map(), propOf = new Map();
   for (const b of bookLines) {
+    if (b.at && now - new Date(b.at) > 18 * HOUR) continue; // old snapshot: not a fair yardstick any more
     const k = `${b.league}|${b.key}|${b.stat}`;
     if (!groups.has(k)) {
       const p = props.find((x) => x.league === b.league && x.key === b.key && x.stat === b.stat);
       const g = p ? gameById.get(p.gameId) : null;
       if (!g || g.state !== 'pre') continue;
+      propOf.set(k, p);
       groups.set(k, { meta: { id: `${k}`, league: b.league, game: `${g.away.abbr} @ ${g.home.abbr}`, gameId: g.id, start: g.start, player: p.player, athleteId: p.athleteId, stat: b.stat, statLabel: STAT_LABEL[b.stat] || b.stat }, rows: [] });
     }
     groups.get(k).rows.push({ book: b.book, line: b.line, over: b.over, under: b.under, at: b.at });
+  }
+  // Same idea as game lines: put DraftKings' current price (updated every 5 minutes) in place of its snapshot row.
+  for (const [k, grp] of groups) {
+    const d = propOf.get(k)?.dk;
+    if (!d || propOf.get(k).stale || d.over == null || d.under == null || d.line == null) continue;
+    const old = grp.rows.filter((r) => r.book === 'draftkings');
+    const same = old.find((r) => r.line === d.line);
+    if (old.some((r) => r.line !== d.line)) grp.meta.moved = true;
+    if (same) { const a = devig(same.over, same.under), b = devig(d.over, d.under); if (a != null && b != null && Math.abs(a - b) >= 0.02) grp.meta.moved = true; }
+    grp.rows = grp.rows.filter((r) => r.book !== 'draftkings');
+    grp.rows.push({ book: 'draftkings', line: d.line, over: d.over, under: d.under, at: same?.at });
   }
   for (const m of propMarkets([...groups.values()])) allMarkets.push({ ...m, id: `${m.id}|${m.point}` });
 }
