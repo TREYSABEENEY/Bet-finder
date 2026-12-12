@@ -10,8 +10,12 @@ export const LEAGUES = {
   EPL: { espn: 'soccer/eng.1', odds: 'soccer_epl', soccer: true, name: 'Premier League' },
   LALIGA: { espn: 'soccer/esp.1', odds: 'soccer_spain_la_liga', soccer: true, name: 'La Liga' },
   UCL: { espn: 'soccer/uefa.champions', odds: 'soccer_uefa_champs_league', soccer: true, name: 'Champions League' },
+  NCAAB: { espn: 'basketball/mens-college-basketball', odds: 'basketball_ncaab', college: true, groups: 50, name: 'College Basketball' },
+  NCAAF: { espn: 'football/college-football', odds: 'americanfootball_ncaaf', college: true, groups: 80, name: 'College Football' },
 };
 export const isSoccer = (lg) => !!LEAGUES[lg]?.soccer;
+// College: game lines, team form and game picks. ESPN carries no DraftKings player props for college games.
+export const isCollege = (lg) => !!LEAGUES[lg]?.college;
 
 // ---------------- Team form: finished games this season (for last 10, head-to-head, home/away) ----------------
 export async function espnTeamSchedule(league, teamId, season = null) {
@@ -37,7 +41,8 @@ const ymd = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
 // ---------------- ESPN: games, DraftKings game lines, weather ----------------
 export async function espnGames(league, date) {
   const L = LEAGUES[league];
-  const url = `https://site.api.espn.com/apis/site/v2/sports/${L.espn}/scoreboard` + (date ? `?dates=${ymd(date)}` : '');
+  const qs = [date ? `dates=${ymd(date)}` : '', L.groups ? `groups=${L.groups}&limit=400` : ''].filter(Boolean).join('&');
+  const url = `https://site.api.espn.com/apis/site/v2/sports/${L.espn}/scoreboard` + (qs ? `?${qs}` : '');
   const j = await getJSON(url, { name: `ESPN ${league} games${date ? ' ' + ymd(date) : ''}` });
   if (!j) return [];
   return (j.events || []).map((ev) => {
@@ -55,6 +60,7 @@ export async function espnGames(league, date) {
       away: teamInfo(away),
       venue: c.venue?.fullName, city: c.venue?.address ? [c.venue.address.city, c.venue.address.state].filter(Boolean).join(', ') : null,
       indoor: c.venue?.indoor,
+      neutral: !!c.neutralSite,
       weather: ev.weather ? { text: ev.weather.displayValue, temp: ev.weather.temperature } : null,
       lines: o.provider
         ? {

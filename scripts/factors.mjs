@@ -7,7 +7,7 @@ const ESPN = { NBA: 'basketball/nba', NFL: 'football/nfl' };
 
 // ---------- Weather: Open-Meteo (free, no key) ----------
 export async function addWeather(games, cache) {
-  const out = games.filter((g) => g.league === 'NFL' && g.state === 'pre' && g.indoor === false && g.city && new Date(g.start) - Date.now() < 6 * 86400e3);
+  const out = games.filter((g) => (g.league === 'NFL' || g.league === 'NCAAF') && g.state === 'pre' && g.indoor === false && g.city && new Date(g.start) - Date.now() < 6 * 86400e3);
   await pool(out, 4, async (g) => {
     const [city, state] = g.city.split(', ');
     let loc = cache.geo[g.city];

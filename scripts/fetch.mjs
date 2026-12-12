@@ -9,7 +9,7 @@ import { buildAlerts, sendAlerts } from './alerts.mjs';
 import { signalsOf, fit as fitLearning, learnFor } from './learn.mjs';
 import {
   espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnDraftKingsSoccerProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
-  draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog, oddsApiEvents, oddsApiEventProps, BACKFILL_MARKETS, espnTeamSchedule,
+  draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog, oddsApiEvents, oddsApiEventProps, BACKFILL_MARKETS, espnTeamSchedule, isCollege,
 } from './sources.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -54,7 +54,7 @@ const ODDS_KEY = process.env.ODDS_API_KEY || '';
 const MAX_LOGS_PER_RUN = Number(process.env.MAX_LOGS_PER_RUN || 150);
 // The Odds API free plan = 500 credits a month. Daily budget for PrizePicks lines:
 const PP_DAILY_CREDITS = Number(process.env.PP_DAILY_CREDITS || 14);
-const leagues = (process.env.LEAGUES || 'NBA,NFL,NHL,EPL,LALIGA,UCL').split(',');
+const leagues = (process.env.LEAGUES || 'NBA,NFL,NHL,EPL,LALIGA,UCL,NCAAB,NCAAF').split(',');
 const boardStore = readJSON(path.join(DATA, 'cache', 'board.json'), {}); // { NBA: { at, day, events } }
 const BACKFILL_F = path.join(DATA, 'cache', 'price-backfill.json');
 const backfill = readJSON(BACKFILL_F, {}); // { NFL: { gameId: { at, pulls, books } } }
@@ -78,6 +78,7 @@ const b2b = new Set();
 const restCache = readJSON(path.join(DATA, 'cache', 'rest.json'), {}); // "EPL|teamId|day" -> last match
 for (const lg of leagues) {
   if (isSoccer(lg)) { await soccerLeague(lg); continue; }
+  if (isCollege(lg)) { await collegeLeague(lg); continue; }
   // Rosters: name <-> ESPN id, refreshed once a day.
   const rf = path.join(DATA, 'cache', `roster-${lg}.json`);
   let roster = readJSON(rf, null);
@@ -201,6 +202,26 @@ for (const lg of leagues) {
   injuries.push(...inj);
   unknown[lg] = dk.unknownStats;
 }
+// College: only games the books have a line on (there are 100+ college basketball games some days).
+// Lines are refreshed from ESPN's DraftKings odds for games in the next 36 hours.
+async function collegeLeague(lg) {
+  const span = lg === 'NCAAF' ? 7 : 1; // bowl season: football games are spread over the week
+  const days = Array.from({ length: span + 1 }, (_, d) => new Date(gameDay.getTime() + d * 24 * HOUR));
+  const lists = await Promise.all(days.map((d) => espnGames(lg, d)));
+  const all = [];
+  for (const g of lists.flat()) if (!all.find((x) => x.id === g.id)) all.push(g);
+  const lgGames = all.filter((g) => g.lines || g.state === 'in');
+  await pool(lgGames.filter((g) => g.state !== 'post' && new Date(g.start) - now < 36 * HOUR), 6, async (g) => {
+    const cur = await espnLiveLines(lg, g.id);
+    if (cur && (cur.homeML != null || cur.spread != null)) g.lines = cur;
+  });
+  console.log(`${lg}: ${all.length} games, ${lgGames.length} with lines`);
+  const teams = new Set(lgGames.flatMap((g) => [g.home.name, g.away.name]));
+  injuries.push(...(await espnInjuries(lg)).filter((i) => teams.has(i.team)));
+  games.push(...lgGames);
+  unknown[lg] = [];
+}
+
 async function soccerLeague(lg) {
   // Soccer plays on weekends and midweek, so look 4 days ahead.
   const days = [0, 1, 2, 3].map((d) => new Date(gameDay.getTime() + d * 24 * HOUR));

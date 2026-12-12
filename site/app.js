@@ -53,8 +53,9 @@ async function load() {
 }
 
 const SOCCER = new Set(['EPL', 'LALIGA', 'UCL']);
-const LEAGUE_NAME = { EPL: 'Premier League', LALIGA: 'La Liga', UCL: 'Champions League' };
-const inLeague = (x) => S.league === 'ALL' || x.league === S.league || (S.league === 'SOCCER' && SOCCER.has(x.league));
+const COLLEGE = new Set(['NCAAB', 'NCAAF']);
+const LEAGUE_NAME = { EPL: 'Premier League', LALIGA: 'La Liga', UCL: 'Champions League', NCAAB: 'College Basketball', NCAAF: 'College Football' };
+const inLeague = (x) => (S.league === 'ALL' && !COLLEGE.has(x.league)) || x.league === S.league || (S.league === 'SOCCER' && SOCCER.has(x.league));
 
 // ---------- Your PrizePicks line overrides and slip (saved on this device) ----------
 let overrides = JSON.parse(localStorage.getItem('bf.pp') || '{}'); // propId -> line
@@ -316,7 +317,7 @@ function noPicksMsg() {
     const next = gs[0], isToday = new Date(next.start).toDateString() === today;
     if (priced.length) continue;
     if (ps.length) out.push(`<b>${name}:</b> lines are up for ${new Set(ps.map((p) => p.athleteId)).size} players (next game ${day(next.start)}), but DraftKings hasn't added the prices yet. Picks show up as soon as it does.`);
-    else if (!SOCCER.has(lg)) out.push(`<b>${name}:</b> ${isToday ? 'games today' : 'no games today'}, next game ${day(next.start)}. DraftKings hasn't posted player props for it yet. They usually go up the morning of game day.`);
+    else if (!SOCCER.has(lg) && !COLLEGE.has(lg)) out.push(`<b>${name}:</b> ${isToday ? 'games today' : 'no games today'}, next game ${day(next.start)}. DraftKings hasn't posted player props for it yet. They usually go up the morning of game day.`);
   }
   return `<div class="warncard"><b>⚠ No good picks right now</b><div class="small">Nothing beats your ${S.breakeven}% break-even yet, so be careful betting anything below.</div>${out.length ? `<ul class="tiplist">${out.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}<div class="small">The app checks for new lines every 5 minutes, so props show up here within minutes of being posted.</div></div>`;
 }
@@ -843,7 +844,7 @@ function gameCard(g) {
     </div>
     ${(g.splits || []).length ? splitBlock(g, g.league === 'NFL' ? 'Spread' : 'Moneyline', true) : ''}
     <div class="evfoot">
-      <span class="small">${props.filter(available).length ? `${props.filter(available).length} player props` : 'Player props not posted yet'}</span>
+      <span class="small">${props.filter(available).length ? `${props.filter(available).length} player props` : COLLEGE.has(g.league) ? 'Game picks only' : 'Player props not posted yet'}</span>
       <span class="evtags">${sig ? `<span class="tag info">${sig} money</span>` : ''}${!live && (g.awayB2B || g.homeB2B) ? '<span class="tag warn">B2B</span>' : ''}${g.weather && !g.indoor ? `<span class="tag info">${esc(g.weather.text)}</span>` : ''}</span>
     </div>
   </a>`;
@@ -936,7 +937,7 @@ function gameLean(g) {
   const out = [];
   const F = g.form, H = F?.home?.last10, Aw = F?.away?.last10;
   const formOk = H?.n >= 5 && Aw?.n >= 5 && H.pf != null && Aw.pf != null;
-  const thr = { NBA: { tot: 4, sp: 3, hfa: 2 }, NFL: { tot: 3, sp: 2.5, hfa: 1.5 }, NHL: { tot: 0.4, sp: 0.5, hfa: 0.2 } }[g.league];
+  const thr = { NBA: { tot: 4, sp: 3, hfa: 2 }, NFL: { tot: 3, sp: 2.5, hfa: 1.5 }, NHL: { tot: 0.4, sp: 0.5, hfa: 0.2 }, NCAAB: { tot: 5, sp: 4, hfa: 3 }, NCAAF: { tot: 6, sp: 5, hfa: 2.5 } }[g.league];
   const rec = (s) => (s?.n ? `${s.w}-${s.l}` : '–');
   // Total
   if (L.total != null) {
@@ -970,7 +971,7 @@ function gameLean(g) {
     let projMargin = null;
     if (formOk && thr) {
       // Home team's expected margin from last-10 point differentials plus home advantage; compare with the spread.
-      projMargin = Math.round((((H.pf - H.pa) - (Aw.pf - Aw.pa)) / 2 + thr.hfa) * 10) / 10;
+      projMargin = Math.round((((H.pf - H.pa) - (Aw.pf - Aw.pa)) / 2 + (g.neutral ? 0 : thr.hfa)) * 10) / 10;
       const homeLine = sp === 0 ? 0 : g.home.abbr === favAbbr ? -sp : sp;
       const cover = projMargin + homeLine;
       if (Math.abs(cover) >= thr.sp) (cover > 0 ? h : a).reasons.push([1, `Last 10 games project ${projMargin >= 0 ? g.home.abbr : g.away.abbr} by ${Math.abs(projMargin)}, ${cover > 0 ? g.home.abbr : g.away.abbr} covers by about ${Math.round(Math.abs(cover) * 10) / 10}`]);
@@ -1061,9 +1062,11 @@ function viewGame(id) {
     if (!props.length) return h + `<h2>Player props</h2><div class="small">${g.state === 'pre' ? 'DraftKings player props for this match aren\'t posted yet. They usually go up a day or two before kickoff.' : 'Player props are shown before kickoff only.'}</div>`;
     h += '<h2>Player props</h2><div class="small" style="margin:0 2px 6px"><span class="tag warn">Estimate</span> DraftKings only prices the Over on soccer props, so chances are estimates.</div>';
   } else if (g.state === 'pre') h += keyNumberNote(g) + factorsCard(g);
-  const sec = soccer && !['best', 'players'].includes(gameSection) ? 'players' : gameSection;
+  const college = COLLEGE.has(g.league);
+  const sec = soccer && !['best', 'players'].includes(gameSection) ? 'players' : college && ['best', 'players'].includes(gameSection) ? 'teams' : gameSection;
   if (g.state === 'pre') h += leanSummary(g);
-  h += seg('gsec', soccer ? [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`]] : [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], sec);
+  if (college) h += `<div class="note">College has game picks only. No free source carries college player props (DraftKings doesn't publish them to ESPN), so there's no Players tab.${g.neutral ? ' Neutral site, so no home-field edge is counted.' : ''}</div>`;
+  h += seg('gsec', college ? [['teams', 'Team Stats'], ['money', 'Public & Money'], ['injuries', 'Injuries']] : soccer ? [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`]] : [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], sec);
 
   if (sec === 'best') {
     if (g.state === 'in') {
