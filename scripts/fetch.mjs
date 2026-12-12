@@ -644,6 +644,41 @@ for (const g of games) {
 
 // ---------------- Odds screen, +EV and arbitrage ----------------
 const gameFor = (lg, ev) => games.find((g) => g.league === lg && sameGame(g, ev.home_team, ev.away_team, ev.commence_time));
+// The multi-book board is pulled once a day, but DraftKings' own line updates every 5 minutes from ESPN.
+// Put the current DraftKings price into the board so the odds table, +EV and the game card all show the same number.
+// If DraftKings has moved to a different spread or total since the morning, its old row is dropped (that bet is gone).
+function syncDraftKings(g, ms) {
+  const L = g.lines;
+  if (!L || g.state !== 'pre' || !/draftkings/i.test(L.provider || '')) return;
+  // If DraftKings has moved 2+ points since the board was pulled, the other books' morning prices are probably stale too:
+  // keep the table, but don't compute +EV, arbs or a fair price from it (m.moved).
+  const put = (m, vals) => {
+    let r = m.rows.find((x) => x.book === 'draftkings');
+    if (!r) { m.rows.push({ book: 'draftkings', ...vals }); return; }
+    const before = devig(r.a, r.b), after = devig(vals.a, vals.b);
+    if (before != null && after != null && Math.abs(before - after) >= 0.02) m.moved = true;
+    Object.assign(r, vals); // keeps the row's time stamp, so the Pinnacle freshness check is unchanged
+  };
+  const drop = (m) => { if (m.rows.some((x) => x.book === 'draftkings')) m.moved = true; m.rows = m.rows.filter((x) => x.book !== 'draftkings'); };
+  const fav = String(L.details || '').split(' ')[0];
+  const sp = L.spread != null ? Math.abs(L.spread) : null;
+  const homePt = sp == null ? null : sp === 0 ? 0 : fav === g.home.abbr ? -sp : fav === g.away.abbr ? sp : null;
+  for (const m of ms) {
+    if (m.market === 'Moneyline') {
+      if (L.awayML == null || L.homeML == null) continue;
+      if (m.sides.length === 3) { if (L.drawML != null) put(m, { a: L.awayML, b: L.homeML, c: L.drawML }); }
+      else put(m, { a: L.awayML, b: L.homeML });
+    } else if (m.market === 'Spread') {
+      if (homePt == null) continue;
+      if (Math.abs(m.point - -homePt) < 0.01 && L.awaySpreadOdds != null && L.homeSpreadOdds != null) put(m, { a: L.awaySpreadOdds, b: L.homeSpreadOdds });
+      else drop(m);
+    } else if (m.market === 'Total') {
+      if (L.total == null) continue;
+      if (Math.abs(m.point - L.total) < 0.01 && L.overOdds != null && L.underOdds != null) put(m, { a: L.overOdds, b: L.underOdds });
+      else drop(m);
+    }
+  }
+}
 const allMarkets = [];
 const boardAt = {};
 for (const lg of leagues) {
@@ -654,7 +689,9 @@ for (const lg of leagues) {
     if (new Date(ev.commence_time) <= now) continue; // started: these pregame prices are gone
     const g = gameFor(lg, ev);
     const label = g ? `${g.away.abbr} @ ${g.home.abbr}` : `${ev.away_team} @ ${ev.home_team}`;
-    for (const m of gameMarkets(ev)) {
+    const ms = gameMarkets(ev);
+    if (g) syncDraftKings(g, ms);
+    for (const m of ms) {
       allMarkets.push({ ...m, id: `${lg}|${ev.id}|${m.market}|${m.point}`, league: lg, game: label, gameId: g?.id || null, start: ev.commence_time, kind: 'game' });
     }
   }
@@ -787,7 +824,7 @@ families.push({ name: 'Betting splits rows read', ok: splits.rows.length > 0, st
     const hist = {};
     for (const lg of ['NBA', 'NFL']) if (leagues.includes(lg)) hist[lg] = await updateRefHistory(lg, fc);
     await addRefs(games, fc);
-    console.log(`Weather: ${games.filter((g) => g.wx).length} outdoor NFL games | referees assigned: ${games.filter((g) => g.refInfo).length} games | referee history: ${JSON.stringify(hist)}`);
+    console.log(`Weather: ${games.filter((g) => g.wx).length} outdoor football games | referees assigned: ${games.filter((g) => g.refInfo).length} games | referee history: ${JSON.stringify(hist)}`);
   } catch (e) { console.log('Game factors failed:', e.message); }
   writeJSON(ff, fc);
 }

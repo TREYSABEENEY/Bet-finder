@@ -79,7 +79,7 @@ function scanThreeWay(m, evs, arbs, best, minEv) {
   const keys = ['a', 'b', 'c'];
   const bests = keys.map((k) => bettable.sort((x, y) => decimal(y[k]) - decimal(x[k]))[0]).map((r, i) => r && { book: r.book, price: r[keys[i]] });
   const fair = fairThreeWay(rows);
-  best.push({ ...pick(m), bestA: bests[0], bestB: bests[1], bestC: bests[2], fairA: r3(fair?.p[0]), fairB: r3(fair?.p[1]), fairC: r3(fair?.p[2]), fairSrc: fair?.src || null, books: rows.length, prices: rows.map((r) => ({ book: r.book, a: r.a, b: r.b, c: r.c })) });
+  best.push({ ...pick(m), moved: !!m.moved, bestA: bests[0], bestB: bests[1], bestC: bests[2], fairA: m.moved ? null : r3(fair?.p[0]), fairB: m.moved ? null : r3(fair?.p[1]), fairC: m.moved ? null : r3(fair?.p[2]), fairSrc: m.moved ? null : fair?.src || null, books: rows.length, prices: rows.map((r) => ({ book: r.book, a: r.a, b: r.b, c: r.c })) });
   if (bests.every(Boolean)) {
     const inv = bests.reduce((s0, x) => s0 + 1 / decimal(x.price), 0);
     if (inv < 1 && new Set(bests.map((x) => x.book)).size > 1) {
@@ -99,17 +99,18 @@ function scanThreeWay(m, evs, arbs, best, minEv) {
 export function scan(markets, { minEv = 0.005 } = {}) {
   const evs = [], arbs = [], best = [];
   for (const m of markets) {
-    if (m.sides.length === 3) { scanThreeWay(m, evs, arbs, best, minEv); continue; }
+    // m.moved: DraftKings' current price has moved since the other books were priced, so no +EV/arb/fair from stale numbers.
+    if (m.sides.length === 3) { scanThreeWay(m, m.moved ? [] : evs, m.moved ? [] : arbs, best, minEv); continue; }
     const rows = m.rows.filter((r) => r.a != null || r.b != null);
     if (!rows.length) continue;
     // Best price each side (line shopping)
     const bettable = rows.filter((r) => r.book !== SHARP); // Pinnacle isn't legal in most US states
     const bestA = bettable.filter((r) => r.a != null).sort((x, y) => decimal(y.a) - decimal(x.a))[0];
     const bestB = bettable.filter((r) => r.b != null).sort((x, y) => decimal(y.b) - decimal(x.b))[0];
-    const fair = fairTwoWay(rows);
-    best.push({ ...pick(m), bestA: bestA && { book: bestA.book, price: bestA.a }, bestB: bestB && { book: bestB.book, price: bestB.b }, fairA: r3(fair?.pA), fairSrc: fair?.src || null, books: rows.filter((r) => !r.synthetic).length, prices: rows.filter((r) => !r.synthetic).map((r) => ({ book: r.book, a: r.a, b: r.b })) });
+    const fair = m.moved ? null : fairTwoWay(rows);
+    best.push({ ...pick(m), moved: !!m.moved, bestA: bestA && { book: bestA.book, price: bestA.a }, bestB: bestB && { book: bestB.book, price: bestB.b }, fairA: r3(fair?.pA), fairSrc: fair?.src || null, books: rows.filter((r) => !r.synthetic).length, prices: rows.filter((r) => !r.synthetic).map((r) => ({ book: r.book, a: r.a, b: r.b })) });
     // Arbitrage: best A + best B at different books pay more than they cost
-    if (bestA && bestB && bestA.book !== bestB.book) {
+    if (!m.moved && bestA && bestB && bestA.book !== bestB.book) {
       const inv = 1 / decimal(bestA.a) + 1 / decimal(bestB.b);
       if (inv < 1) {
         const stakeA = (1 / decimal(bestA.a)) / inv;
