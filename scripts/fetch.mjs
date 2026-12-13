@@ -148,7 +148,8 @@ for (const lg of leagues) {
   }
 
   // PrizePicks lines via The Odds API: once per game day per league (after 7am PT), within the daily credit budget.
-  // (After 18 UTC = 10 AM PT / 1 PM ET: lines are up and closer to game time. "books" = other sportsbooks priced in the same call.)
+  // (NBA/NHL: after 18 UTC = 10 AM PT / 1 PM ET. NFL: after 9 UTC = 1 AM PT / 4 AM ET on game day, so Sunday picks are up early;
+  // PrizePicks and the books post NFL lines the day before. "books" = other sportsbooks priced in the same call.)
   // Second "pre-game" pull about an hour before the first game, only if credits are spare after the month's needs.
   const firstStart = Math.min(...lgGames.filter((g) => g.state === 'pre').map((g) => new Date(g.start).getTime()));
   const endM = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
@@ -160,7 +161,7 @@ for (const lg of leagues) {
   const thin = ppStore[lg]?.day === dayKey && !ppStore[lg]?.retried && ppCost > 0 && (ppStore[lg]?.lines?.length || 0) < 6 * ppCost
     && now - new Date(ppStore[lg].at) > 3 * HOUR && Number.isFinite(firstStart) && firstStart - now > 30 * 60e3
     && ((state.creditsLeft ?? 0) - 50) / Math.max(1, (endM - now) / (24 * HOUR)) >= ppCost;
-  if (ODDS_KEY && (pregameDue || thin || ((ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= (lg === 'NFL' ? 14 : 18)))) {
+  if (ODDS_KEY && (pregameDue || thin || ((ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= (lg === 'NFL' ? 9 : 18)))) {
     if (thin) console.log(`PrizePicks pull ${lg}: retrying, morning pull had only ${ppStore[lg].lines.length} lines`);
     // Spend no more than the month's credits allow: keep 50 at month end. (NFL pulls mostly land on Sundays,
     // so a per-league daily allowance averages out over the week.)
