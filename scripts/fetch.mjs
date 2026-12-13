@@ -466,7 +466,7 @@ function consensus(p, key) {
     const best = rows.filter((x) => x.book === b.book).sort((x, y) => Math.abs(x.line - p.line) - Math.abs(y.line - p.line))[0];
     seen.add(b.book);
     const f = atDk(best);
-    if (f != null && Number.isFinite(f)) others.push({ book: BOOK_NAME[b.book] || b.book, line: best.line, fair: round(f) });
+    if (f != null && Number.isFinite(f)) others.push({ book: BOOK_NAME[b.book] || b.book, line: best.line, fair: round(f), over: best.over, under: best.under });
   }
   if (!others.length) return null;
   // Sharper books count more: Pinnacle 2, FanDuel and Caesars 1.5, others 1, DraftKings itself 0.75.
@@ -526,7 +526,7 @@ const props = dkProps.map((p) => {
   const ppLine = pp && !ppStale ? pp.line : null;
   const line = ppLine ?? p.line;
   const ud = udIndex.get(`${p.league}|${key}|${p.stat}`);
-  const mkt = alt ? { books: alt.books.map((b) => ({ book: b.book, line: p.line, fair: b.fair })), gap: 0, fair: round(p.fairOver) } : consensus(p, key);
+  const mkt = alt ? { books: alt.books.map((b) => ({ book: b.book, line: p.line, fair: b.fair, over: b.over, under: b.under })), gap: 0, fair: round(p.fairOver) } : consensus(p, key);
   const fairDk = mkt ? mkt.fair : p.fairOver; // best estimate of the true chance at DraftKings' line
   const inj = injByKey.get(`${p.league}|${key}`);
   const first = firstToday(`DK|${p.league}|${p.athleteId}|${p.stat}`);

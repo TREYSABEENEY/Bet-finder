@@ -179,6 +179,15 @@ function propTags(p, e) {
     const agree = theirs >= S.breakeven / 100;
     t.push(`<span class="tag ${agree ? 'good' : 'warn'}" title="${esc(list)}">${agree ? 'Other books agree' : 'Other books disagree'}: ${pct(theirs)} at ${p.market.books.length} book${p.market.books.length > 1 ? 's' : ''} (${esc(list)})</span>`);
   }
+  // Line shopping: the best price for this side among every book priced at the same line (sportsbooks only).
+  if (p.market?.books?.length && e) {
+    const key = e.side === 'Over' ? 'over' : 'under';
+    const cands = p.market.books.filter((b) => b.line === e.line && b[key] != null && !/Pinnacle|Underdog|underdog|prizepicks/i.test(b.book)).map((b) => ({ book: b.book, price: b[key] }));
+    if (p.dk[key] != null && p.dk.line === e.line) cands.push({ book: 'DraftKings', price: p.dk[key] });
+    const dec = (a) => (a > 0 ? 1 + a / 100 : 1 + 100 / -a);
+    const best = cands.sort((a, b) => dec(b.price) - dec(a.price))[0];
+    if (best && cands.length >= 2) t.push(`<span class="tag info">Best ${e.side} price at ${e.line}: ${esc(best.book)} ${odds(best.price)}${cands.length > 1 ? ` (${cands.filter((c) => c !== best).map((c) => `${esc(c.book)} ${odds(c.price)}`).join(', ')})` : ''}</span>`);
+  }
   if (!p.pp && overrides[pid(p)] == null && !p.stale) { const fo0 = overAt(p.dk?.fairOver, p.dk?.line, lineOf(p), p.stat); if (fo0 != null && Math.max(fo0, 1 - fo0) > 0.62) t.push('<span class="tag warn">Lopsided DraftKings odds: PrizePicks probably has a different line. Type it in to see the edge.</span>'); }
   // Research-backed cautions.
   if (/rec_yds|rush_yds/.test(p.stat) && p.dk.line < 20) t.push(`<span class="tag ${e?.side === 'Under' ? 'good' : 'warn'}">Low yardage line: unders hit more often here</span>`);
