@@ -253,6 +253,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     if (firstCard === 'props' && !(await pg.evaluate(() => favs.size))) bad('home shows props before the games');
     if (firstCard === 'none' && !/no upcoming games/i.test(txt)) bad('home shows no games and no message');
     note(`home: ${await pg.locator('#view a.ev').count()} game cards, first block = ${firstCard}`);
+    note(`Pick counts: ${JSON.stringify(await pg.evaluate(() => { const o = {}; for (const p of D.props) { const e = edgeOf(p); const k = p.league; o[k] ||= { priced: 0, otherBooks: 0, picks: 0 }; if (p.dk.fairOver != null) o[k].priced++; if (p.alt) o[k].otherBooks++; if (e && e.edge > 0 && available(p)) o[k].picks++; } return o; }))}`);
   }
   if (await pg.locator('[data-tipdone]').count()) { await tap('[data-tipdone]', 'tip got it'); if (await pg.locator('[data-tipdone]').count()) bad('how-to card did not close'); }
   if (await pg.locator('.seeall').count()) { await tap('.seeall', 'see all'); note('see-all link works'); await tap('#tabs [data-tab="games"]', 'games'); }
