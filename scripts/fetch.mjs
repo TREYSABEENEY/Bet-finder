@@ -160,7 +160,7 @@ for (const lg of leagues) {
   const thin = ppStore[lg]?.day === dayKey && !ppStore[lg]?.retried && ppCost > 0 && (ppStore[lg]?.lines?.length || 0) < 6 * ppCost
     && now - new Date(ppStore[lg].at) > 3 * HOUR && Number.isFinite(firstStart) && firstStart - now > 30 * 60e3
     && ((state.creditsLeft ?? 0) - 50) / Math.max(1, (endM - now) / (24 * HOUR)) >= ppCost;
-  if (ODDS_KEY && (pregameDue || thin || ((ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= 18))) {
+  if (ODDS_KEY && (pregameDue || thin || ((ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= (lg === 'NFL' ? 14 : 18)))) {
     if (thin) console.log(`PrizePicks pull ${lg}: retrying, morning pull had only ${ppStore[lg].lines.length} lines`);
     // Spend no more than the month's credits allow: keep 50 at month end. (NFL pulls mostly land on Sundays,
     // so a per-league daily allowance averages out over the week.)
@@ -448,7 +448,7 @@ let flips = 0;
 const gameById = new Map(games.map((g) => [g.id, g]));
 const booksByKey = new Map();
 for (const b of bookLines) (booksByKey.get(`${b.league}|${b.key}|${b.stat}`) || booksByKey.set(`${b.league}|${b.key}|${b.stat}`, []).get(`${b.league}|${b.key}|${b.stat}`)).push(b);
-const BOOK_NAME = { fanduel: 'FanDuel', betmgm: 'BetMGM', williamhill_us: 'Caesars', pinnacle: 'Pinnacle', betrivers: 'BetRivers', espnbet: 'theScore', draftkings: 'DraftKings' };
+const BOOK_NAME = { hardrockbet: 'Hard Rock', fanduel: 'FanDuel', betmgm: 'BetMGM', williamhill_us: 'Caesars', pinnacle: 'Pinnacle', betrivers: 'BetRivers', espnbet: 'theScore', draftkings: 'DraftKings' };
 // Second opinion: what the other sportsbooks think, measured at DraftKings' line.
 // DraftKings ranked weakest on prop accuracy in the research, so its price is averaged with the others.
 // We keep how far the other books were from DraftKings at pull time ("gap") and add it to DraftKings' live price,
@@ -494,6 +494,24 @@ const props = dkProps.map((p) => {
     const m = dks.find((b) => b.line === p.line) || dks.sort((a, b) => Math.abs(a.over - a.under) - Math.abs(b.over - b.under))[0];
     if (m) { p.line = m.line; p.over = m.over; p.under = m.under; p.fairOver = devig(m.over, m.under); p.updated = m.at; p.priceVia = 'odds-api'; }
   }
+  // Still no DraftKings price: use the other sportsbooks priced in the same request (FanDuel, Caesars, BetMGM...)
+  // at DraftKings' exact line. Their prices, cut removed, become the fair chance; each book is named in the app.
+  // Pinnacle is left out here (it isn't bettable in most states). Same-line only: shifting alternate lines was less accurate.
+  let alt = null;
+  if (p.over == null && !p.est && p.line != null) {
+    const ALT = ['fanduel', 'williamhill_us', 'betmgm', 'hardrockbet']; // books trey uses (BetRivers and theScore are hidden)
+    const rows = (booksByKey.get(`${p.league}|${key}|${p.stat}`) || [])
+      .filter((b) => ALT.includes(b.book) && (!b.gameId || b.gameId === p.gameId) && b.line === p.line && b.over != null && b.under != null);
+    const per = ALT.map((bk) => rows.find((b) => b.book === bk)).filter(Boolean)
+      .map((b) => ({ book: BOOK_NAME[b.book] || b.book, over: b.over, under: b.under, fair: devig(b.over, b.under), at: b.at })).filter((b) => b.fair != null);
+    if (per.length) {
+      const WT = { FanDuel: 1.5, Caesars: 1.5 };
+      const wsum = per.reduce((s0, b) => s0 + (WT[b.book] || 1), 0);
+      p.fairOver = per.reduce((s0, b) => s0 + b.fair * (WT[b.book] || 1), 0) / wsum;
+      p.updated = per[0].at;
+      alt = { book: per[0].book, over: per[0].over, under: per[0].under, books: per.map((b) => ({ book: b.book, over: b.over, under: b.under, fair: round(b.fair) })) };
+    }
+  }
   const dkSnap = (booksByKey.get(`${p.league}|${key}|${p.stat}`) || []).find((b) => b.book === 'draftkings' && b.line === p.line);
   if (dkSnap && p.over != null && p.under != null) {
     const direct = Math.abs(p.over - dkSnap.over) + Math.abs(p.under - dkSnap.under);
@@ -508,7 +526,7 @@ const props = dkProps.map((p) => {
   const ppLine = pp && !ppStale ? pp.line : null;
   const line = ppLine ?? p.line;
   const ud = udIndex.get(`${p.league}|${key}|${p.stat}`);
-  const mkt = consensus(p, key);
+  const mkt = alt ? { books: alt.books.map((b) => ({ book: b.book, line: p.line, fair: b.fair })), gap: 0, fair: round(p.fairOver) } : consensus(p, key);
   const fairDk = mkt ? mkt.fair : p.fairOver; // best estimate of the true chance at DraftKings' line
   const inj = injByKey.get(`${p.league}|${key}`);
   const first = firstToday(`DK|${p.league}|${p.athleteId}|${p.stat}`);
@@ -526,6 +544,7 @@ const props = dkProps.map((p) => {
     market: mkt,
     dk: { line: p.line, over: p.over, under: p.under, fairOver: round(fairDk), dkFair: round(p.fairOver), openLine: p.openLine, openFairOver: round(p.openFairOver), updated: p.updated },
     ...(p.est ? { est: true, ladder: p.ladder } : {}),
+    ...(alt ? { alt } : {}),
     // Live prices move every few minutes, so a live price ESPN hasn't touched in 30+ minutes is likely old.
     // (Pregame prices often sit unchanged for hours and still match DraftKings, so age alone isn't used there.)
     stale: g?.state === 'in' && oddsAgeMin(p.updated) > 30,
@@ -549,7 +568,7 @@ const props = dkProps.map((p) => {
 // no price. Drop those instead of showing "DraftKings hasn't posted" on a game DraftKings has clearly priced.
 {
   const before = props.length;
-  for (let i = props.length - 1; i >= 0; i--) { const p = props[i]; const b = backfill[p.league]?.[p.gameId]; if (p.dk.over == null && b && (!b.stats || b.stats.includes(p.stat))) props.splice(i, 1); }
+  for (let i = props.length - 1; i >= 0; i--) { const p = props[i]; const b = backfill[p.league]?.[p.gameId]; if (p.dk.over == null && !p.alt && b && (!b.stats || b.stats.includes(p.stat))) props.splice(i, 1); }
   if (before !== props.length) console.log(`Price backfill: hid ${before - props.length} props with no price in backfilled games`);
   const noTeam = props.filter((p) => !p.team).slice(0, 5).map((p) => `${p.league} ${p.player} (${p.athleteId}) game ${p.gameId}`);
   if (noTeam.length) console.log('Props with no team:', noTeam.join(' | '));

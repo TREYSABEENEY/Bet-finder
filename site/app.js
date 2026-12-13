@@ -268,7 +268,7 @@ function propCard(p) {
       <div>
         <div class="name">${esc(p.player)} <span class="small">${esc(p.team || '')}${p.opp ? ' vs ' + esc(p.opp) : ''} · ${esc(p.league)}${liveTxt}</span></div>
         <div class="small">${esc(p.statLabel)} · line <b style="color:var(--text)">${e ? e.line : p.dk.line}</b> <span>(${lineSource(p)})</span></div>
-        <div class="small">${p.est ? `DraftKings: ${(p.ladder || []).map((r) => `${r.n}+ ${odds(r.odds)}`).join(' · ')}${p.dk.updated ? ` · changed ${ago(p.dk.updated)}` : ''}` : p.dk.over == null ? `DraftKings line ${p.dk.line} · odds not posted yet, so no edge until they are` : `DraftKings ${p.dk.line}: Over ${odds(p.dk.over)} / Under ${odds(p.dk.under)}${p.dk.updated ? ` · odds changed ${ago(p.dk.updated)}` : ''}`}</div>
+        <div class="small">${p.est ? `DraftKings: ${(p.ladder || []).map((r) => `${r.n}+ ${odds(r.odds)}`).join(' · ')}${p.dk.updated ? ` · changed ${ago(p.dk.updated)}` : ''}` : p.dk.over == null ? (p.alt ? `DraftKings line ${p.dk.line} (DraftKings price not available) · priced from ${p.alt.books.map((b) => `${esc(b.book)} O ${odds(b.over)} / U ${odds(b.under)}`).join(', ')}` : `DraftKings line ${p.dk.line} · odds not posted yet, so no edge until they are`) : `DraftKings ${p.dk.line}: Over ${odds(p.dk.over)} / Under ${odds(p.dk.under)}${p.dk.updated ? ` · odds changed ${ago(p.dk.updated)}` : ''}`}</div>
         ${p.est ? '<div class="small"><span class="tag warn">Estimate</span> DraftKings only prices the Over on soccer props, so this chance is an estimate. Use as a lean, not a lock.</div>' : ''}
         <div class="small">${p.pp ? `<span class="green">✓ On the PrizePicks board${p.pp.at ? ' (checked ' + ago(p.pp.at) + ')' : ''}</span>` : p.ppOld ? '<span class="red">PrizePicks line may have changed</span>' : 'PrizePicks board not checked for this stat. Confirm it\'s listed.'} · Seen on DraftKings ${ago(D.updated)}</div>
       </div>
@@ -313,7 +313,7 @@ function noPicksMsg() {
     if (!gs.length) continue;
     const name = { EPL: 'Premier League', LALIGA: 'La Liga', UCL: 'Champions League' }[lg] || lg;
     const ps = (D.props || []).filter((p) => p.league === lg);
-    const priced = ps.filter((p) => p.dk?.over != null);
+    const priced = ps.filter((p) => p.dk?.over != null || p.alt);
     const next = gs[0], isToday = new Date(next.start).toDateString() === today;
     if (priced.length) continue;
     if (ps.length && lg === 'NFL') out.push(`<b>NFL:</b> lines are up for ${new Set(ps.map((p) => p.athleteId)).size} players. DraftKings doesn't share NFL prop prices with the free ESPN feed${(D.games || []).some((x) => x.pricedStats) ? `, so the app gets them for each game about 4 hours before kickoff (passing, rushing and receiving yards and catches). The first games start ${day(next.start)}, so picks show up around ${hm(new Date(next.start).getTime() - 4 * 3600e3)}.` : `, so these can't be ranked yet. Next game ${day(next.start)}.`}`);
@@ -497,8 +497,8 @@ function propRow(p, { showGame = false, statFirst = false, why = false } = {}) {
     ${statFirst ? '' : headshot(p)}
     <div class="pmain">
       <div class="pname">${statFirst ? `${esc(p.statLabel)} ${e ? e.line : p.dk.line}` : esc(p.player)}${p.injury ? ' <span class="red">⚠</span>' : ''}</div>
-      <div class="small">${statFirst ? (p.dk.over == null ? 'DK odds not posted yet' : `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}`) : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
-      <div class="small">${edgeBadge(e, p)}${isStrong(p) ? ' <span class="tag good strong" style="font-size:10px">STRONG</span>' : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
+      <div class="small">${statFirst ? (p.dk.over == null ? (p.alt ? `${esc(p.alt.book)} O ${odds(p.alt.over)} / U ${odds(p.alt.under)}` : 'DK odds not posted yet') : `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}`) : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
+      <div class="small">${edgeBadge(e, p)}${isStrong(p) ? ' <span class="tag good strong" style="font-size:10px">STRONG</span>' : ''}${p.alt ? ` <span class="tag info" style="font-size:10px">${esc(p.alt.books.map((b) => b.book).join(' + '))} price</span>` : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
       ${why && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}
     </div>
     <div class="obtns">${pickBtn(p, 'Over', e)}${pickBtn(p, 'Under', e)}</div>

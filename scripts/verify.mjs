@@ -26,7 +26,7 @@ else {
     noGame: D.props.filter((p) => !gm.get(p.gameId)).length,
     // Only games in the next 36 hours: DraftKings posts lines for later games (e.g. Sunday NFL) before it posts prices.
     // Not counted: soccer estimates (one-way prices) and games DraftKings hasn't priced at all yet (lines first, prices later).
-    oddsMissing: D.props.filter((p) => !p.est && D.props.some((q) => q.gameId === p.gameId && q.dk?.over != null) && (p.dk.over == null || p.dk.under == null) && new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3).length,
+    oddsMissing: D.props.filter((p) => !p.est && !p.alt && D.props.some((q) => q.gameId === p.gameId && (q.dk?.over != null || q.alt)) && (p.dk.over == null || p.dk.under == null) && new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3).length,
   };
   const dupKeys = new Set(); let dups = 0;
   for (const p of D.props) { const k = `${p.league}|${p.athleteId}|${p.stat}|${p.gameId}`; if (dupKeys.has(k)) dups++; dupKeys.add(k); }

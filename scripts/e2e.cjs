@@ -49,12 +49,12 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
       // A game where DraftKings priced some props but not others is a bug. A game with lines but no prices at all
       // just hasn't been priced yet (DraftKings posts lines first), so that's only a note.
       const soon = new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now() < 36 * 3600e3;
-      const gamePriced = D.props.some((q) => q.gameId === p.gameId && q.dk?.over != null);
+      const gamePriced = D.props.some((q) => q.gameId === p.gameId && (q.dk?.over != null || q.alt));
       // ESPN fills in DraftKings prices gradually; only a game starting within 6 hours that still has gaps is a problem.
       const st = new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now();
       // Games priced through the odds service (g.pricedStats) only get the main props priced; the rest are lines only by design.
       const ps = (D.games.find((g) => g.id === p.gameId) || {}).pricedStats;
-      if (p.dk && !p.est && (p.dk.over == null || p.dk.under == null) && soon) { if (gamePriced && st < 6 * 3600e3 && (!ps || ps.includes(p.stat))) badOdds++; else unpriced++; }
+      if (p.dk && !p.est && !p.alt && (p.dk.over == null || p.dk.under == null) && soon) { if (gamePriced && st < 6 * 3600e3 && (!ps || ps.includes(p.stat))) badOdds++; else unpriced++; }
     }
     if (noGame) out.issues.push(`${noGame} props point to a game that isn't listed`);
     if (badFair) out.issues.push(`${badFair} props with impossible fair chance`);

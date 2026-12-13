@@ -283,7 +283,8 @@ export const PP_MARKETS = {
   NHL: [],
 };
 // Other sportsbooks priced in the same request (up to 10 books cost the same as 1). Used as a second opinion on DraftKings.
-export const CONSENSUS_BOOKS = ['fanduel', 'betmgm', 'williamhill_us', 'pinnacle', 'betrivers', 'espnbet', 'draftkings', 'underdog'];
+// 9 books + PrizePicks = 10, so the PrizePicks request still costs 1 credit per market (every 10 books count as one region).
+export const CONSENSUS_BOOKS = ['fanduel', 'betmgm', 'williamhill_us', 'hardrockbet', 'pinnacle', 'betrivers', 'espnbet', 'draftkings', 'underdog'];
 const ODDS_MARKET_STAT = {
   player_points: 'pts', player_rebounds: 'reb', player_assists: 'ast', player_threes: 'threes', player_points_rebounds_assists: 'pra',
   player_pass_yds: 'pass_yds', player_reception_yds: 'rec_yds', player_rush_yds: 'rush_yds', player_receptions: 'rec',
