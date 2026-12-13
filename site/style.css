@@ -181,6 +181,8 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .ob.static b { font-size: 13px; font-weight: 600; }
 .ob.best { border-color: rgba(34,216,143,.55); }
 .ob.best b { color: var(--green); }
+.ob.lean { border-color: rgba(245,190,60,.55); }
+.ob.lean b { color: var(--amber); }
 .ob.sel { background: var(--accent); border-color: var(--accent); }
 .ob.sel b, .ob.sel small { color: #04140c; }
 .obtns { display: grid; grid-template-columns: 62px 62px; gap: 6px; flex-shrink: 0; }

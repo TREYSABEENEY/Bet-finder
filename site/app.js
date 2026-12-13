@@ -310,7 +310,7 @@ function fallbackList(n = 40) {
   const priced = all.filter((p) => edgeOf(p)).sort((a, b) => edgeOf(b).edge - edgeOf(a).edge);
   const rest = all.filter((p) => !edgeOf(p)).sort((a, b) => (b.importance || 0) - (a.importance || 0));
   const list = [...priced, ...rest].slice(0, n);
-  return list.length ? `<h3 style="margin-top:12px">All props${priced.length ? ' (closest to an edge first)' : ''}</h3><div class="small" style="margin:0 2px 6px">None of these beat your ${S.breakeven}% PrizePicks break-even, so they're not recommended. Shown so you can still look.</div>` + rows(list, { showGame: true }) : '';
+  return list.length ? `<h3 style="margin-top:12px">All props${priced.length ? ' (closest to an edge first)' : ''}</h3><div class="small" style="margin:0 2px 6px">None of these beat your ${S.breakeven}% PrizePicks break-even, so they're not recommended. The side the app leans is outlined in yellow.</div>` + rows(list, { showGame: true }) : '';
 }
 function noPicksMsg() {
   const out = [];
@@ -458,7 +458,8 @@ function pickBtn(p, side, e) {
   const on = slipSide(pid(p));
   const sel = on === side || (on === 'auto' && e?.side === side);
   const best = e && e.side === side && e.edge > 0;
-  return `<button class="ob ${sel ? 'sel' : ''} ${best ? 'best' : ''}" data-pick="${esc(pid(p))}" data-side="${side}"><small>${side === 'Over' ? 'More' : 'Less'}</small><b>${prob == null ? '–' : pct(prob)}</b></button>`;
+  const lean = e && e.side === side && e.edge <= 0 && prob != null && prob > 0.5;
+  return `<button class="ob ${sel ? 'sel' : ''} ${best ? 'best' : lean ? 'lean' : ''}" data-pick="${esc(pid(p))}" data-side="${side}"><small>${side === 'Over' ? 'More' : 'Less'}</small><b>${prob == null ? '–' : pct(prob)}</b></button>`;
 }
 // One plain-English reason for a pick, from data we already have.
 function whyLine(p) {
@@ -1073,7 +1074,18 @@ function viewBest() {
   let h = `<h2>Overall best bets</h2>` + seg('bcat', cats.map((c) => [c, c === 'All' ? `All (${best.length})` : c === 'Games' ? 'Game picks' : c === 'Money' ? 'Sharp money' : c === 'Favs' ? '★ Favorites' : c]), bestCat);
   if (bestCat === 'All') {
     h += `<div class="small" style="margin:6px 2px">Every game, ranked by edge vs your ${S.breakeven}% PrizePicks break-even (${+S.breakeven === 54.2 ? '5 or 6-pick Flex' : 'set in ⚙︎'}). A straight DraftKings bet at -110 needs 52.4%, but these chances come from DraftKings\' own price with its cut taken out, so DraftKings\' own price is never a good bet on its own. For straight bets, use the +EV list in Odds. Tap a pick for details.</div>`;
-    h += rows(best.slice(0, 40), { showGame: true }) || noPicksMsg() + fallbackList(40);
+    // Picks hidden only because they're depth players (bench filter off): say so instead of hiding them silently.
+    const benchBest = S.bench ? [] : byEdge((D.props || []).filter(inLeague).filter((p) => !p.live && p.role === 'bench' && available(p))).filter((p) => edgeOf(p).edge > 0);
+    const benchNote = benchBest.length ? `<div class="note">${benchBest.length} more pick${benchBest.length > 1 ? 's' : ''} from depth players ${benchBest.length > 1 ? 'are' : 'is'} hidden (${benchBest.slice(0, 3).map((p) => `${esc(p.player)} ${esc(p.statLabel)} ${edgeOf(p).side === 'Over' ? 'More' : 'Less'} ${edgeOf(p).line}, ${pct(edgeOf(p).prob, 1)}`).join('; ')}). Turn on "Show bench players" in ⚙︎ to see them.</div>` : '';
+    if (best.length) h += rows(best.slice(0, 40), { showGame: true }) + benchNote;
+    else {
+      // No prop clears the bar: still show what the app picks. Its strongest game picks first, then every prop with its lean.
+      const strongLean = (D.games || []).filter(inLeague).filter((g) => g.state === 'pre' && g.lines)
+        .filter((g) => (gameLean(g) || []).some((l) => l.label === 'Lean' || (l.label === 'Slight lean' && l.name !== 'Winner')));
+      h += noPicksMsg() + benchNote;
+      if (strongLean.length) h += `<h3 style="margin-top:12px">The app's game picks</h3><div class="small" style="margin:0 2px 6px">Over/under and spread leans for today's games. Tap a card for the reasons.</div>` + strongLean.slice(0, 6).map((g) => leanCard(g, true)).join('');
+      h += fallbackList(40);
+    }
   } else if (bestCat === 'Favs') {
     const list = byEdge(all.filter(isFav));
     h += rows(list.slice(0, 60), { showGame: true }) || '<div class="empty">Tap ☆ next to a player to add favorites.</div>';
