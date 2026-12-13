@@ -806,7 +806,7 @@ const odds = {
 const BE = 0.542;
 for (const p of props) {
   const g = gameById.get(p.gameId);
-  if (!g || g.state !== 'pre' || p.role !== 'key' || p.stale || p.fairOver == null || p.est) continue;
+  if (!g || g.state !== 'pre' || p.role !== 'key' || p.stale || p.fairOver == null || p.est || p.dk.snapLine != null) continue;
   if (p.injury && /out|doubtful|suspend/i.test(p.injury.status || '')) continue;
   if (p.goalie && !p.goalie.starter) continue;
   const id = `${p.gameId}|${p.athleteId}|${p.stat}`;

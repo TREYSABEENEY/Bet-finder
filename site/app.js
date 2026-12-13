@@ -116,6 +116,7 @@ function lineSource(p) { return overrides[pid(p)] != null ? 'your PrizePicks lin
 const weakCat = (p) => (D?.record?.weak || []).some((w) => w.cat === `${p.league}|${p.stat}|${p.pp ? 'PrizePicks' : 'DraftKings'}`);
 function edgeOf(p) {
   if (p.stale) return null; // DraftKings price on ESPN is hours old: don't call it an edge
+  if (p.dk?.snapLine != null) return null; // the only price is for an older line: DraftKings moved for a reason, so no pick
   if (weakCat(p)) return null;
   const line = lineOf(p);
   const fo = overAt(p.dk?.fairOver, p.dk?.line, line, p.stat);
@@ -156,6 +157,7 @@ function propTags(p, e) {
   const t = [];
   const line = lineOf(p);
   if (line !== p.dk.line) t.push(`<span class="tag ${Math.abs(line - p.dk.line) >= 1 ? 'good' : 'info'}">Line gap: PrizePicks ${line} vs DraftKings ${p.dk.line}</span>`);
+  if (p.dk?.snapLine != null) t.push(`<span class="tag warn">DraftKings moved this line from ${p.dk.snapLine} to ${p.dk.line} after the 1 AM price, so the app doesn't make a pick on it</span>`);
   if (p.stale) t.push(`<span class="tag warn">DraftKings odds here are out of date${p.dk.updated ? ' (last update ' + new Date(p.dk.updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ')' : ''}. Not ranked; check the app before betting.</span>`);
   { const h = holdOf(p); if (h != null && h > 0.08) t.push(`<span class="tag warn">High juice: DraftKings takes ${(h * 100).toFixed(1)}% here (normal is about 6-8%), so this price is less reliable</span>`); }
   if (isStrong(p)) t.push(`<span class="tag good">STRONG: at least 2 other sportsbooks also put this above ${S.breakeven}%</span>`);
@@ -454,7 +456,7 @@ const edgeBadge = (e, p) => p?.stale ? '<span class="eb none" title="Odds out of
 
 // A More / Less button like a sportsbook odds button. Shows the fair chance; the app's side is outlined.
 function pickBtn(p, side, e) {
-  const prob = p.stale ? null : probFor(p, side);
+  const prob = p.stale || p.dk?.snapLine != null ? null : probFor(p, side);
   const on = slipSide(pid(p));
   const sel = on === side || (on === 'auto' && e?.side === side);
   const best = e && e.side === side && e.edge > 0;
