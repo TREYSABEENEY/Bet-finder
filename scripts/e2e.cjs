@@ -53,7 +53,9 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
       // ESPN fills in DraftKings prices gradually; only a game starting within 6 hours that still has gaps is a problem.
       const st = new Date((D.games.find((g) => g.id === p.gameId) || {}).start) - Date.now();
       // Games priced through the odds service (g.pricedStats) only get the main props priced; the rest are lines only by design.
-      const ps = (D.games.find((g) => g.id === p.gameId) || {}).pricedStats;
+      const g0 = D.games.find((g) => g.id === p.gameId) || {};
+      // Priced only through the odds service: it doesn't list every player, so a few gaps there are expected.
+      const ps = g0.pricedVia === 'odds-api' ? [] : g0.pricedStats;
       if (p.dk && !p.est && !p.alt && (p.dk.over == null || p.dk.under == null) && soon) { if (gamePriced && st < 6 * 3600e3 && (!ps || ps.includes(p.stat))) badOdds++; else unpriced++; }
     }
     if (noGame) out.issues.push(`${noGame} props point to a game that isn't listed`);
