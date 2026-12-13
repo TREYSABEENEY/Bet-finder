@@ -154,11 +154,31 @@ for (const lg of leagues) {
   const firstStart = Math.min(...lgGames.filter((g) => g.state === 'pre').map((g) => new Date(g.start).getTime()));
   const endM = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   const spareCredits = (state.creditsLeft ?? 0) - 40 - Math.max(1, (endM - now) / (24 * HOUR)) * 16;
+  // NFL game days: the early pull covers the whole slate in one go (2 markets per game), not the daily NBA-sized cap.
+  const nflSoon = lgGames.filter((g) => g.state === 'pre' && new Date(g.start) - now < 30 * HOUR && new Date(g.start) > now).length;
+  const ppNflSlateCost = nflSoon * (PP_MARKETS.NFL?.length || 0);
+  // Top-up: an earlier capped pull today missed some games. Pull only those (same day, before they start).
+  const nflTopup = lg === 'NFL' && ppStore[lg]?.day === dayKey && !ppStore[lg]?.topped && nflSoon > 0
+    && (ppStore[lg].spent || 0) < ppNflSlateCost && (state.creditsLeft ?? 0) - 50 >= ppNflSlateCost - (ppStore[lg].spent || 0);
+  if (ODDS_KEY && nflTopup) {
+    const prevSpent = ppStore[lg].spent || 0;
+    // Pulls before this change didn't record which games they covered; they took the earliest games in order.
+    const evs0 = ppStore[lg].events || (await (async () => {
+      const all = await oddsApiEvents(lg, ODDS_KEY) || [];
+      return all.filter((e) => new Date(e.commence_time) - now < 30 * HOUR && new Date(e.commence_time) > now).slice(0, Math.floor(prevSpent / PP_MARKETS.NFL.length)).map((e) => e.id);
+    })());
+    const pp = await oddsApiPrizePicks(lg, ODDS_KEY, ppNflSlateCost - prevSpent, evs0);
+    ppStore[lg] = { ...ppStore[lg], lines: [...ppStore[lg].lines, ...pp.lines], books: [...(ppStore[lg].books || []), ...pp.books], ud: [...(ppStore[lg].ud || []), ...pp.udLines],
+      spent: prevSpent + pp.spent, events: [...evs0, ...pp.events], topped: true };
+    if (pp.remaining != null && Number.isFinite(pp.remaining)) state.creditsLeft = pp.remaining;
+    console.log(`PrizePicks pull NFL: added ${pp.events.length} games the morning pull missed (${pp.spent} credits)`);
+  }
   const pregameDue = ppStore[lg]?.day === dayKey && ppStore[lg]?.pregame !== dayKey && Number.isFinite(firstStart)
-    && firstStart - now < 75 * 60e3 && firstStart - now > 15 * 60e3 && spareCredits >= PP_DAILY_CREDITS && PP_MARKETS[lg]?.length;
+    && firstStart - now < 75 * 60e3 && firstStart - now > 15 * 60e3 && PP_MARKETS[lg]?.length
+    && (lg === 'NFL' ? now >= new Date('2027-01-01T00:00:00Z') && (state.creditsLeft ?? 0) - 50 >= ppNflSlateCost : spareCredits >= PP_DAILY_CREDITS);
   // Thin morning pull (PrizePicks posts most lines later in the day): one retry 3+ hours later if the budget allows.
   const ppCost = ppStore[lg]?.spent ?? Math.min(PP_DAILY_CREDITS, lgGames.filter((g) => g.state === 'pre' && new Date(g.start) - now < 30 * HOUR).length * (PP_MARKETS[lg]?.length || 0));
-  const thin = ppStore[lg]?.day === dayKey && !ppStore[lg]?.retried && ppCost > 0 && (ppStore[lg]?.lines?.length || 0) < 6 * ppCost
+  const thin = lg !== 'NFL' && ppStore[lg]?.day === dayKey && !ppStore[lg]?.retried && ppCost > 0 && (ppStore[lg]?.lines?.length || 0) < 6 * ppCost
     && now - new Date(ppStore[lg].at) > 3 * HOUR && Number.isFinite(firstStart) && firstStart - now > 30 * 60e3
     && ((state.creditsLeft ?? 0) - 50) / Math.max(1, (endM - now) / (24 * HOUR)) >= ppCost;
   if (ODDS_KEY && (pregameDue || thin || ((ppStore[lg]?.day !== dayKey || (PP_MARKETS[lg]?.length && !ppStore[lg]?.books)) && now.getUTCHours() >= (lg === 'NFL' ? 9 : 18)))) {
@@ -166,11 +186,11 @@ for (const lg of leagues) {
     // Spend no more than the month's credits allow: keep 50 at month end. (NFL pulls mostly land on Sundays,
     // so a per-league daily allowance averages out over the week.)
     const allowance = Math.floor(((state.creditsLeft ?? 0) - 50) / Math.max(1, (endM - now) / (24 * HOUR)));
-    const cap = Math.max(0, Math.min(PP_DAILY_CREDITS, allowance));
-    if (state.creditsLeft != null && cap < PP_DAILY_CREDITS) console.log(`PrizePicks pull ${lg}: capped at ${cap} credits to stay on budget`);
+    const cap = lg === 'NFL' ? Math.max(0, Math.min(ppNflSlateCost, (state.creditsLeft ?? 0) - 50)) : Math.max(0, Math.min(PP_DAILY_CREDITS, allowance));
+    if (state.creditsLeft != null && cap < (lg === 'NFL' ? ppNflSlateCost : PP_DAILY_CREDITS)) console.log(`PrizePicks pull ${lg}: capped at ${cap} credits to stay on budget`);
     const pp = await oddsApiPrizePicks(lg, ODDS_KEY, cap);
     const wasToday = ppStore[lg]?.day === dayKey;
-    ppStore[lg] = { day: dayKey, at: t, lines: pp.lines, books: pp.books, ud: pp.udLines, spent: pp.spent, pregame: pregameDue ? dayKey : ppStore[lg]?.pregame, retried: thin || (wasToday && ppStore[lg]?.retried) };
+    ppStore[lg] = { day: dayKey, at: t, lines: pp.lines, books: pp.books, ud: pp.udLines, spent: pp.spent, events: pp.events, topped: lg === 'NFL', pregame: pregameDue ? dayKey : ppStore[lg]?.pregame, retried: thin || (wasToday && ppStore[lg]?.retried) };
     state.ppPulled[lg] = dayKey;
     if (pp.remaining != null && Number.isFinite(pp.remaining)) state.creditsLeft = pp.remaining;
   }

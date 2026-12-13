@@ -332,14 +332,15 @@ export async function oddsApiEventProps(league, apiKey, eventId, markets = BACKF
   }
   return { books, remaining: Number.isFinite(remaining) ? remaining : null };
 }
-export async function oddsApiPrizePicks(league, apiKey, maxCredits) {
+export async function oddsApiPrizePicks(league, apiKey, maxCredits, skipIds = []) {
   const markets = PP_MARKETS[league] || [];
   if (!apiKey || !markets.length) return { lines: [], books: [], spent: 0, remaining: null };
   const L = LEAGUES[league];
   const evs = await getJSON(`https://api.the-odds-api.com/v4/sports/${L.odds}/events?apiKey=${encodeURIComponent(apiKey)}`, { name: `The Odds API ${league} events` });
   if (!Array.isArray(evs)) return { lines: [], books: [], spent: 0, remaining: null };
-  const soon = evs.filter((e) => new Date(e.commence_time) - Date.now() < 30 * 3600e3 && new Date(e.commence_time) > Date.now());
-  const lines = [], books = [], udLines = [];
+  const soon = evs.filter((e) => new Date(e.commence_time) - Date.now() < 30 * 3600e3 && new Date(e.commence_time) > Date.now())
+    .filter((e) => !skipIds.includes(e.id));
+  const lines = [], books = [], udLines = [], events = [];
   let spent = 0, remaining = null;
   for (const e of soon) {
     if (spent + markets.length > maxCredits) break;
@@ -348,6 +349,7 @@ export async function oddsApiPrizePicks(league, apiKey, maxCredits) {
     if (!r || !r.ok) { sourceLogPush(`PrizePicks via The Odds API ${league}`, false, r ? r.status : 'network'); continue; }
     remaining = Number(r.headers.get('x-requests-remaining'));
     spent += Number(r.headers.get('x-requests-last') || markets.length);
+    events.push(e.id);
     const j = await r.json();
     sourceLogPush(`PrizePicks via The Odds API ${league}`, true, 200);
     for (const b of j.bookmakers || []) for (const m of b.markets || []) {
@@ -367,7 +369,7 @@ export async function oddsApiPrizePicks(league, apiKey, maxCredits) {
       }
     }
   }
-  return { lines, books, udLines, spent, remaining };
+  return { lines, books, udLines, spent, remaining, events, slate: soon.length + skipIds.length };
 }
 
 // ---------------- DraftKings public betting splits ----------------
