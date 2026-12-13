@@ -167,6 +167,7 @@ export async function espnInjuries(league) {
   const out = [];
   for (const team of j.injuries || []) {
     for (const inj of team.injuries || []) {
+      if (/^active$/i.test(inj.status || '')) continue; // ESPN lists news notes for healthy players as "Active": not an injury
       out.push({
         league,
         team: team.displayName,

@@ -513,7 +513,14 @@ const props = dkProps.map((p) => {
   if (p.over == null && !p.est) {
     const dks = (booksByKey.get(`${p.league}|${key}|${p.stat}`) || []).filter((b) => b.book === 'draftkings' && (!b.gameId || b.gameId === p.gameId));
     const m = dks.find((b) => b.line === p.line) || dks.sort((a, b) => Math.abs(a.over - a.under) - Math.abs(b.over - b.under))[0];
-    if (m) { p.line = m.line; p.over = m.over; p.under = m.under; p.fairOver = devig(m.over, m.under); p.updated = m.at; p.priceVia = 'odds-api'; }
+    if (m) {
+      // The price is from the morning pull. If DraftKings has moved the line since (ESPN shows the current line),
+      // keep the current line and move the chance to it, and say which line the price was for.
+      const f0 = devig(m.over, m.under);
+      if (p.line != null && m.line !== p.line && f0 != null) { p.fairOver = overProbAtLine(f0, m.line, p.line, p.stat); p.snapLine = m.line; }
+      else { p.line = m.line; p.fairOver = f0; }
+      p.over = m.over; p.under = m.under; p.updated = m.at; p.priceVia = 'odds-api';
+    }
   }
   // Still no DraftKings price: use the other sportsbooks priced in the same request (FanDuel, Caesars, BetMGM...)
   // at DraftKings' exact line. Their prices, cut removed, become the fair chance; each book is named in the app.
@@ -563,7 +570,7 @@ const props = dkProps.map((p) => {
     stat: p.stat,
     statLabel: STAT_LABEL[p.stat] || p.stat,
     market: mkt,
-    dk: { line: p.line, over: p.over, under: p.under, fairOver: round(fairDk), dkFair: round(p.fairOver), openLine: p.openLine, openFairOver: round(p.openFairOver), updated: p.updated },
+    dk: { line: p.line, over: p.over, under: p.under, ...(p.snapLine != null ? { snapLine: p.snapLine } : {}), fairOver: round(fairDk), dkFair: round(p.fairOver), openLine: p.openLine, openFairOver: round(p.openFairOver), updated: p.updated },
     ...(p.est ? { est: true, ladder: p.ladder } : {}),
     ...(alt ? { alt } : {}),
     // Live prices move every few minutes, so a live price ESPN hasn't touched in 30+ minutes is likely old.
