@@ -585,6 +585,13 @@ const props = dkProps.map((p) => {
     seenFirst: first ? { line: first[1], fairOver: first[2] } : null,
   };
 });
+// Games ESPN gave no prices for at all, priced only through The Odds API: only the stats that request covered have prices.
+for (const g of games) {
+  if (g.pricedStats) continue;
+  const ps = props.filter((p) => p.gameId === g.id);
+  if (ps.some((p) => p.dk.over != null) && !dkProps.some((d) => d.gameId === g.id && d.over != null && d.priceVia !== 'odds-api'))
+    g.pricedStats = [...new Set(ps.filter((p) => p.dk.over != null || p.alt).map((p) => p.stat))];
+}
 // Games where prices came from The Odds API: stats it doesn't cover (longest reception, kicking points...) still have
 // no price. Drop those instead of showing "DraftKings hasn't posted" on a game DraftKings has clearly priced.
 {

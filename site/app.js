@@ -508,7 +508,7 @@ function propRow(p, { showGame = false, statFirst = false, why = false } = {}) {
     <div class="pmain">
       <div class="pname">${statFirst ? `${esc(p.statLabel)} ${e ? e.line : p.dk.line}` : esc(p.player)}${p.injury ? ' <span class="red">⚠</span>' : ''}</div>
       <div class="small">${statFirst ? (p.dk.over == null ? (p.alt ? `${esc(p.alt.book)} O ${odds(p.alt.over)} / U ${odds(p.alt.under)}` : 'DK odds not posted yet') : `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}`) : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
-      <div class="small">${edgeBadge(e, p)}${isStrong(p) ? ' <span class="tag good strong" style="font-size:10px">STRONG</span>' : ''}${p.alt ? ` <span class="tag info" style="font-size:10px">${esc(p.alt.books.map((b) => b.book).join(' + '))} price</span>` : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
+      <div class="small">${e && !p.stale ? `<span class="tag ${e.edge > 0 ? 'good' : 'warn'}" style="font-size:10px">${e.edge > 0 ? 'Pick' : 'Lean'} ${e.side === 'Over' ? 'MORE' : 'LESS'} ${pct(e.prob)}</span> ` : ''}${edgeBadge(e, p)}${isStrong(p) ? ' <span class="tag good strong" style="font-size:10px">STRONG</span>' : ''}${p.alt ? ` <span class="tag info" style="font-size:10px">${esc(p.alt.books.map((b) => b.book).join(' + '))} price</span>` : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
       ${why && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}
     </div>
     <div class="obtns">${pickBtn(p, 'Over', e)}${pickBtn(p, 'Under', e)}</div>
