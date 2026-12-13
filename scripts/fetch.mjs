@@ -10,7 +10,7 @@ import { buildAlerts, sendAlerts } from './alerts.mjs';
 import { signalsOf, fit as fitLearning, learnFor } from './learn.mjs';
 import {
   espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnDraftKingsSoccerProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
-  draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog, oddsApiEvents, oddsApiEventProps, BACKFILL_MARKETS, espnTeamSchedule, isCollege,
+  draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog, oddsApiEvents, oddsApiEventProps, BACKFILL_MARKETS, NFL_GAMEDAY_MARKETS, espnTeamSchedule, isCollege,
 } from './sources.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -121,22 +121,29 @@ for (const lg of leagues) {
     const unpriced = lgGames.filter((g) => g.state === 'pre' && new Date(g.start) - now < 30 * HOUR && new Date(g.start) > now)
       .filter((g) => { const ps = dk.props.filter((p) => p.gameId === g.id); return ps.length >= 10 && !ps.some((p) => p.over != null); });
     const endM0 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-    const cost = (BACKFILL_MARKETS[lg] || []).length;
-    const budgetOk = () => (state.creditsLeft ?? 0) - cost >= 40 + Math.max(1, (endM0 - now) / (24 * HOUR)) * 12;
-    const due = unpriced.filter((g) => { const b = bf[g.id]; return !b || (b.pulls < 2 && new Date(g.start) - now < 4 * HOUR && now - new Date(b.at) > HOUR); });
+    // NFL: every unpriced game gets DraftKings' prices for the main props once, about 4 hours before kickoff
+    // (only a hard floor of 40 credits applies). Other leagues: the general backfill under the monthly budget.
+    const gameday = lg === 'NFL';
+    const mkts = gameday ? NFL_GAMEDAY_MARKETS : BACKFILL_MARKETS[lg] || [];
+    const cost = mkts.length;
+    const budgetOk = () => (state.creditsLeft ?? 0) - cost >= 40 + (gameday ? 0 : Math.max(1, (endM0 - now) / (24 * HOUR)) * 12);
+    const due = unpriced.filter((g) => { const b = bf[g.id];
+      if (gameday) return !b && new Date(g.start) - now < 4 * HOUR && new Date(g.start) - now > 10 * 60e3;
+      return !b || (b.pulls < 2 && new Date(g.start) - now < 4 * HOUR && now - new Date(b.at) > HOUR); });
     if (ODDS_KEY && cost && due.length && budgetOk()) {
       const evs = await oddsApiEvents(lg, ODDS_KEY);
       for (const g of due) {
         if (!budgetOk()) { console.log(`Price backfill ${lg}: skipped ${g.away.abbr} @ ${g.home.abbr}, credits low`); break; }
         const ev = evs.find((e) => sameGame(g, e.home_team, e.away_team, e.commence_time));
         if (!ev) continue;
-        const res = await oddsApiEventProps(lg, ODDS_KEY, ev.id);
+        const res = await oddsApiEventProps(lg, ODDS_KEY, ev.id, mkts);
         if (!res) continue;
         if (res.remaining != null) state.creditsLeft = res.remaining;
-        bf[g.id] = { at: t, pulls: (bf[g.id]?.pulls || 0) + 1, books: res.books };
+        bf[g.id] = { at: t, pulls: (bf[g.id]?.pulls || 0) + 1, books: res.books, stats: [...new Set(res.books.map((b) => b.stat))] };
         console.log(`Price backfill ${lg} ${g.away.abbr} @ ${g.home.abbr}: ${res.books.filter((b) => b.book === 'draftkings').length} DraftKings prices, ${res.books.length} book prices, credits left ${state.creditsLeft}`);
       }
     }
+    for (const g of lgGames) if (bf[g.id]?.stats) g.pricedStats = bf[g.id].stats;
     for (const [id, b] of Object.entries(bf)) if (now - new Date(b.at) <= 30 * HOUR) bookLines.push(...b.books.map((x) => ({ ...x, gameId: id })));
   }
 
@@ -542,7 +549,7 @@ const props = dkProps.map((p) => {
 // no price. Drop those instead of showing "DraftKings hasn't posted" on a game DraftKings has clearly priced.
 {
   const before = props.length;
-  for (let i = props.length - 1; i >= 0; i--) { const p = props[i]; if (p.dk.over == null && backfill[p.league]?.[p.gameId]) props.splice(i, 1); }
+  for (let i = props.length - 1; i >= 0; i--) { const p = props[i]; const b = backfill[p.league]?.[p.gameId]; if (p.dk.over == null && b && (!b.stats || b.stats.includes(p.stat))) props.splice(i, 1); }
   if (before !== props.length) console.log(`Price backfill: hid ${before - props.length} props with no price in backfilled games`);
   const noTeam = props.filter((p) => !p.team).slice(0, 5).map((p) => `${p.league} ${p.player} (${p.athleteId}) game ${p.gameId}`);
   if (noTeam.length) console.log('Props with no team:', noTeam.join(' | '));

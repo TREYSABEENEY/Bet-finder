@@ -301,7 +301,7 @@ function fallbackList(n = 40) {
   const priced = all.filter((p) => edgeOf(p)).sort((a, b) => edgeOf(b).edge - edgeOf(a).edge);
   const rest = all.filter((p) => !edgeOf(p)).sort((a, b) => (b.importance || 0) - (a.importance || 0));
   const list = [...priced, ...rest].slice(0, n);
-  return list.length ? `<h3 style="margin-top:12px">All props${priced.length ? ' (closest to an edge first)' : ''}</h3><div class="small" style="margin:0 2px 6px">None of these beat your ${S.breakeven}% break-even, so they're not recommended. Shown so you can still look.</div>` + rows(list, { showGame: true }) : '';
+  return list.length ? `<h3 style="margin-top:12px">All props${priced.length ? ' (closest to an edge first)' : ''}</h3><div class="small" style="margin:0 2px 6px">None of these beat your ${S.breakeven}% PrizePicks break-even, so they're not recommended. Shown so you can still look.</div>` + rows(list, { showGame: true }) : '';
 }
 function noPicksMsg() {
   const out = [];
@@ -316,10 +316,11 @@ function noPicksMsg() {
     const priced = ps.filter((p) => p.dk?.over != null);
     const next = gs[0], isToday = new Date(next.start).toDateString() === today;
     if (priced.length) continue;
-    if (ps.length) out.push(`<b>${name}:</b> lines are up for ${new Set(ps.map((p) => p.athleteId)).size} players (next game ${day(next.start)}), but DraftKings hasn't added the prices yet. Picks show up as soon as it does.`);
+    if (ps.length && lg === 'NFL') out.push(`<b>NFL:</b> lines are up for ${new Set(ps.map((p) => p.athleteId)).size} players. DraftKings doesn't share NFL prop prices with the free ESPN feed${(D.games || []).some((x) => x.pricedStats) ? `, so the app gets them for each game about 4 hours before kickoff (passing, rushing and receiving yards and catches). The first games start ${day(next.start)}, so picks show up around ${hm(new Date(next.start).getTime() - 4 * 3600e3)}.` : `, so these can't be ranked yet. Next game ${day(next.start)}.`}`);
+    else if (ps.length) out.push(`<b>${name}:</b> lines are up for ${new Set(ps.map((p) => p.athleteId)).size} players (next game ${day(next.start)}), but DraftKings hasn't added the prices yet. Picks show up as soon as it does.`);
     else if (!SOCCER.has(lg) && !COLLEGE.has(lg)) out.push(`<b>${name}:</b> ${isToday ? 'games today' : 'no games today'}, next game ${day(next.start)}. DraftKings hasn't posted player props for it yet. They usually go up the morning of game day.`);
   }
-  return `<div class="warncard"><b>⚠ No good picks right now</b><div class="small">Nothing beats your ${S.breakeven}% break-even yet, so be careful betting anything below.</div>${out.length ? `<ul class="tiplist">${out.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}<div class="small">The app checks for new lines every 5 minutes, so props show up here within minutes of being posted.</div></div>`;
+  return `<div class="warncard"><b>⚠ No good picks right now</b><div class="small">Nothing beats your ${S.breakeven}% PrizePicks break-even yet, so be careful betting anything below.</div>${out.length ? `<ul class="tiplist">${out.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}<div class="small">The app checks for new lines every 5 minutes, so props show up here within minutes of being posted.</div></div>`;
 }
 
 // ---------- Game factors: weather and referees (context for the total; not part of the ranking) ----------
@@ -1062,7 +1063,7 @@ function viewBest() {
   if (!cats.includes(bestCat)) bestCat = 'All';
   let h = `<h2>Overall best bets</h2>` + seg('bcat', cats.map((c) => [c, c === 'All' ? `All (${best.length})` : c === 'Games' ? 'Game picks' : c === 'Money' ? 'Sharp money' : c === 'Favs' ? '★ Favorites' : c]), bestCat);
   if (bestCat === 'All') {
-    h += `<div class="small" style="margin:6px 2px">Every game, ranked by edge vs your ${S.breakeven}% break-even. Tap a pick for details.</div>`;
+    h += `<div class="small" style="margin:6px 2px">Every game, ranked by edge vs your ${S.breakeven}% PrizePicks break-even (${+S.breakeven === 54.2 ? '5 or 6-pick Flex' : 'set in ⚙︎'}). A straight DraftKings bet at -110 needs 52.4%, but these chances come from DraftKings\' own price with its cut taken out, so DraftKings\' own price is never a good bet on its own. For straight bets, use the +EV list in Odds. Tap a pick for details.</div>`;
     h += rows(best.slice(0, 40), { showGame: true }) || noPicksMsg() + fallbackList(40);
   } else if (bestCat === 'Favs') {
     const list = byEdge(all.filter(isFav));
