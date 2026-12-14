@@ -942,13 +942,32 @@ try {
       k.result = { home: hs, away: as, outcome: d > 0 ? 'win' : d < 0 ? 'loss' : 'push' };
     } else if (now - new Date(k.start) > 4 * 24 * HOUR) k.result = { outcome: 'void' };
   }
+  // All-time tallies: each graded pick is counted once and kept even after the pick itself is pruned.
+  const GT_F = path.join(DATA, 'game-picks-alltime.json');
+  let allTime = readJSON(GT_F, null);
+  if (!allTime) {
+    try { const r = await fetch('https://treysabeeney.github.io/Bet-finder/data/game-picks-alltime.json', { signal: AbortSignal.timeout(15000) }); allTime = r.ok ? await r.json() : null; } catch { allTime = null; }
+    allTime ||= { since: null, counted: {}, tally: {} };
+  }
+  for (const [id, k] of Object.entries(gamePicks)) {
+    if (!k.result || !['win', 'loss', 'push'].includes(k.result.outcome) || allTime.counted[id]) continue;
+    allTime.counted[id] = 1;
+    const tk = `${k.league}|${k.market}|${k.label}`;
+    const o = (allTime.tally[tk] ||= { w: 0, l: 0, p: 0 });
+    o[k.result.outcome === 'win' ? 'w' : k.result.outcome === 'loss' ? 'l' : 'p']++;
+    if (!allTime.since || k.start < allTime.since) allTime.since = k.start;
+  }
+  // "counted" only needs ids that could still be graded again (picks are pruned after 120 days).
+  for (const id of Object.keys(allTime.counted)) if (!gamePicks[id]) delete allTime.counted[id];
+  writeJSON(GT_F, allTime);
+  writeJSON(path.join(OUT, 'game-picks-alltime.json'), allTime);
   const done = Object.values(gamePicks).filter((k) => k.result && ['win', 'loss', 'push'].includes(k.result.outcome));
   const tally = (list) => { const w = list.filter((k) => k.result.outcome === 'win').length, l = list.filter((k) => k.result.outcome === 'loss').length;
     return { w, l, p: list.length - w - l, winPct: w + l ? round(w / (w + l)) : null, said: list.length ? round(list.reduce((s, k) => s + k.prob, 0) / list.length) : null }; };
   const groups = {};
   for (const k of done) (groups[`${k.league}|${k.market}|${k.label}`] ||= []).push(k);
   gameRecord = {
-    graded: done.length, pending: Object.values(gamePicks).filter((k) => !k.result).length,
+    graded: done.length, pending: Object.values(gamePicks).filter((k) => !k.result).length, allTime: allTime.tally, since: allTime.since,
     byGroup: Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, tally(v)])),
     recent: done.sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 600)
       .map((k) => ({ league: k.league, game: k.game, start: k.start, market: k.market, side: k.side, label: k.label, prob: k.prob, outcome: k.result.outcome, score: `${k.result.away}-${k.result.home}` })),

@@ -887,7 +887,7 @@ function viewGames() {
   const live = all.filter((g) => g.state === 'in').sort((a, b) => new Date(a.start) - new Date(b.start));
   const upcoming = all.filter((g) => g.state === 'pre').sort((a, b) => new Date(a.start) - new Date(b.start));
   let h = homeLinks();
-  if (all.some((g) => g.state === 'pre' && g.lines)) h += `<div class="legend small"><span><i style="background:var(--green)"></i>App likes it</span><span><i style="background:var(--amber)"></i>Slight lean</span><span>Tap a game for why</span></div>`;
+  if (all.some((g) => g.state === 'pre' && g.lines)) h += `<div class="legend small"><span><i style="background:var(--green)"></i>★ Strong favorite</span><span><i style="background:var(--violet)"></i>◆ Lean</span><span><i style="background:var(--amber)"></i>● Slight lean</span><span>Tap a game for why</span></div>`;
   const favProps = byEdge((D.props || []).filter(inLeague).filter((p) => isFav(p) && available(p)));
   if (favProps.length) {
     const seen = new Set(); const firstEach = favProps.filter((p) => !seen.has(favKey(p)) && seen.add(favKey(p)));
@@ -916,19 +916,25 @@ function leanColors(g) {
   for (const l of gameLean(g) || []) {
     const strong = l.label === 'Lean' || l.label === 'Strong favorite', mild = l.label === 'Slight lean' || l.label === 'Favored';
     if (!strong && !mild) continue;
-    c[`${l.name}|${l.key}`] = strong ? 'lg' : 'ly';
+    c[`${l.name}|${l.key}`] = tierOf(l.label)?.c || (strong ? 'lg' : 'ly');
   }
   return c;
 }
 // Game page: the app's three picks in one line (colored), tap to see the reasons.
 function leanSummary(g) {
   const ls = gameLean(g); if (!ls) return '';
-  const cls = (l) => (l.label === 'Lean' || l.label === 'Strong favorite' ? 'green' : l.label === 'Slight lean' || l.label === 'Favored' ? 'amber' : 'dim');
-  return `<details class="card leansum" open><summary><b>App's picks</b> ${ls.map((l) => `<span class="${cls(l)}">${esc(l.side)}</span>`).join(' · ')} <span class="small">Why ›</span></summary>${leanCard(g, false, true)}</details>`;
+  const cls = (l) => tierOf(l.label)?.css || 'dim';
+  return `<details class="card leansum" open><summary><b>App's picks</b> ${ls.map((l) => `<span class="${cls(l)}">${tierOf(l.label) ? tierOf(l.label).m + ' ' : ''}${esc(l.side)}</span>`).join(' · ')} <span class="small">Why ›</span></summary>${leanCard(g, false, true)}</details>`;
 }
-const leanTag = (l) => (/^Lean|Strong/.test(l.label) ? 'good' : /Slight|Favored/.test(l.label) ? 'warn' : '');
+// Confidence tiers, one look everywhere: Strong favorite = green ★, Lean = violet ◆, Slight lean / Favored = amber ●.
+// Each color comes with its own shape so it reads without color too.
+const TIER = { 'Strong favorite': { c: 'lg', tag: 'good', m: '★', css: 'green' }, Lean: { c: 'lv', tag: 'vio', m: '◆', css: 'violet' },
+  'Slight lean': { c: 'ly', tag: 'warn', m: '●', css: 'amber' }, Favored: { c: 'ly', tag: 'warn', m: '●', css: 'amber' } };
+const tierOf = (label) => TIER[label] || null;
+const tierLabel = (label) => { const t = tierOf(label); return t ? `<span class="${t.css}">${t.m} ${esc(label)}</span>` : esc(label); };
+const leanTag = (l) => tierOf(l.label)?.tag || '';
 const leanList = (arr, cls) => (arr?.length ? `<ul class="small leanwhy">${arr.map((r) => `<li${cls ? ` class="${cls}"` : ''}>${esc(r)}</li>`).join('')}</ul>` : '');
-const leanRow = (l) => `<div class="leanrow"><div class="between"><div><span class="small">${l.name}</span><div class="name">${esc(l.side)}</div></div><div style="text-align:right"><span class="tag ${leanTag(l)}">${esc(l.label)}</span><div class="small">${Math.round(l.prob * 100)}%</div></div></div>
+const leanRow = (l) => `<div class="leanrow"><div class="between"><div><span class="small">${l.name}</span><div class="name">${esc(l.side)}</div></div><div style="text-align:right"><span class="tag ${leanTag(l)}">${tierOf(l.label) ? tierOf(l.label).m + ' ' : ''}${esc(l.label)}</span><div class="small">${Math.round(l.prob * 100)}%</div></div></div>
   ${l.reasons.length ? leanList(l.reasons, 'green') : '<div class="small">No signals either way. The line looks fair.</div>'}${leanList(l.against, 'red')}${leanList(l.ctx, '')}</div>`;
 const LEAN_NOTE = '<div class="small" style="margin-top:6px">Game lines are the sharpest prices in betting, so these are small edges at best. "Coin flip" means the app sees no real edge.</div>';
 function leanCard(g, showGame = false, bare = false) {
@@ -1100,6 +1106,7 @@ function viewBest() {
     const games = (D.games || []).filter(inLeague).filter((g) => g.state === 'pre' && g.lines).sort((a, b) => rank(b) - rank(a) || new Date(a.start) - new Date(b.start));
     h += `<div class="small" style="margin:6px 2px">Over/under, spread and winner for each game, from the market price plus sharp money, line moves, weather, referees and rest. Strongest leans first.</div>`;
     h += games.slice(0, 40).map((g) => leanCard(g, true)).join('') || '<div class="warncard"><b>No upcoming games with lines right now</b><div class="small">Check back once the books post lines.</div></div>';
+    h += `<h2 style="margin-top:16px">How the game picks did</h2>` + allTimeCard() + gameResultsList(40);
   } else if (bestCat === 'Money') {
     const games = (D.games || []).filter(inLeague).filter((g) => g.state !== 'post');
     const sigs = games.flatMap(moneySignals).sort((a, b) => b.w - a.w);
@@ -1170,6 +1177,40 @@ function appRecord() {
 
 // Record of the green/yellow game picks (total, spread, winner), graded from final scores. Follows the sport tab.
 let gpOpen = null; // which Game picks record row is expanded
+// All-time record per tier (every graded game pick since tracking started), following the sport tab.
+function gameAllTime() {
+  const G = D?.record?.games; if (!G?.allTime) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(G.allTime)) {
+    const [lg, mk, lb] = k.split('|'); if (!inLeague({ league: lg })) continue;
+    const o = (out[`${mk}|${lb}`] ||= { w: 0, l: 0, p: 0 }); o.w += v.w; o.l += v.l; o.p += v.p;
+  }
+  return out;
+}
+function allTimeCard() {
+  const A = gameAllTime(); if (!A) return '';
+  const order = [['Winner', 'Strong favorite'], ['Total', 'Lean'], ['Spread', 'Lean'], ['Winner', 'Favored'], ['Total', 'Slight lean'], ['Spread', 'Slight lean']];
+  const rows = order.filter(([mk, lb]) => A[`${mk}|${lb}`]).map(([mk, lb]) => { const t = A[`${mk}|${lb}`]; const won = t.w + t.l ? t.w / (t.w + t.l) : null;
+    return `<tr><td>${mk} · ${tierLabel(lb)}</td><td class="num">${t.w}-${t.l}${t.p ? '-' + t.p : ''}</td><td class="num">${won == null ? '–' : pct(won)}</td></tr>`; });
+  const tot = Object.values(A).reduce((o, t) => ({ w: o.w + t.w, l: o.l + t.l }), { w: 0, l: 0 });
+  if (!rows.length) return '';
+  return `<div class="card"><b>All-time record</b> <span class="small">since ${esc(new Date(D.record.games.since || Date.now()).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }))} · ${tot.w}-${tot.l} overall</span>
+    <table style="margin-top:6px"><tr><th></th><th class="num">W-L</th><th class="num">Won</th></tr>${rows.join('')}</table></div>`;
+}
+// Finished game picks with ✓ hit / ✗ miss, newest first, grouped by day. Coin flips and toss-ups are left out.
+function gameResultsList(max = 40) {
+  const list = (D?.record?.games?.recent || []).filter(inLeague).filter((k) => tierOf(k.label)).slice(0, max);
+  if (!list.length) return '<div class="small" style="margin:0 2px 8px">No finished game picks yet for this sport.</div>';
+  let h = '', day = null;
+  for (const k of list) {
+    const d = new Date(k.start).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    if (d !== day) { h += `${day ? '</div>' : ''}<h3>${esc(d)}</h3><div class="card">`; day = d; }
+    const res = k.outcome === 'win' ? '<b class="green">✓ Hit</b>' : k.outcome === 'loss' ? '<b class="red">✗ Miss</b>' : '<b>– Push</b>';
+    h += `<div class="between" style="padding:6px 0;border-bottom:1px solid var(--line)"><div><div class="name">${esc(k.side)}</div><div class="small">${esc(k.market)} · ${tierLabel(k.label)} · ${esc(k.game)} · final ${esc(k.score)}</div></div><div style="text-align:right">${res}<div class="small">said ${pct(k.prob)}</div></div></div>`;
+  }
+  return h + '</div>';
+}
+
 function gameRecordCard() {
   const G = D?.record?.games;
   const title = '<h2>Game picks record</h2>';
@@ -1185,9 +1226,8 @@ function gameRecordCard() {
       }
       if (!t.n) continue;
       const won = t.w + t.l ? t.w / (t.w + t.l) : null;
-      const cls = lb === 'Lean' || lb === 'Strong favorite' ? 'green' : 'amber';
       const gk = `${mk}|${lb}`, open = gpOpen === gk;
-      rows.push(`<tr class="gprow" data-gprow="${esc(gk)}" style="cursor:pointer"><td>${open ? '▾' : '▸'} ${mk} · <span class="${cls}">${esc(lb)}</span></td><td class="num">${t.w}-${t.l}${t.p ? '-' + t.p : ''}</td><td class="num">${won == null ? '–' : pct(won)}</td><td class="num">${pct(t.said / t.n)}</td></tr>`);
+      rows.push(`<tr class="gprow" data-gprow="${esc(gk)}" style="cursor:pointer"><td>${open ? '▾' : '▸'} ${mk} · ${tierLabel(lb)}</td><td class="num">${t.w}-${t.l}${t.p ? '-' + t.p : ''}</td><td class="num">${won == null ? '–' : pct(won)}</td><td class="num">${pct(t.said / t.n)}</td></tr>`);
       if (open) {
         const list = (G.recent || []).filter(inLeague).filter((k) => k.market === mk && k.label === lb);
         rows.push(`<tr><td colspan="4" style="padding:0 0 8px"><table class="small">${list.map((k) => `<tr><td>${esc(k.side)} <span class="small">${esc(k.game)} · ${new Date(k.start).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span></td><td class="num">${esc(k.score)}</td><td class="num">${pct(k.prob)}</td><td class="num ${k.outcome === 'win' ? 'green' : k.outcome === 'loss' ? 'red' : ''}">${k.outcome === 'win' ? 'W' : k.outcome === 'loss' ? 'L' : 'P'}</td></tr>`).join('') || '<tr><td>No picks in this group yet.</td></tr>'}</table></td></tr>`);
@@ -1196,7 +1236,7 @@ function gameRecordCard() {
   }
   const recent = (G.recent || []).filter(inLeague).filter((k) => !/Coin flip|Toss-up/.test(k.label));
   if (!rows.length) return title + `<div class="note">Game picks are graded from final scores starting ${G.graded ? 'now' : 'today'}. ${G.pending ? `${G.pending} picks are waiting on games to finish.` : ''} Results show up here after the first games end.</div>`;
-  return title + `<div class="card"><div class="small">The green and yellow picks on the game cards, using the last pick before each game started. "Said" is the chance the app gave; over many games "Won" should land close to it. Tap a row to see every pick in it.</div>
+  return title + allTimeCard() + `<div class="card"><div class="small">The green, violet and yellow picks on the game cards, using the last pick before each game started. "Said" is the chance the app gave; over many games "Won" should land close to it. Tap a row to see every pick in it.</div>
     <table style="margin-top:8px"><tr><th></th><th class="num">W-L</th><th class="num">Won</th><th class="num">Said</th></tr>${rows.join('')}</table>
     ${recent.length ? `<details style="margin-top:8px"><summary>Recent graded game picks</summary><table><tr><th>Pick</th><th class="num">Final</th><th class="num">Result</th></tr>${recent.slice(0, 30).map((k) => `<tr><td>${esc(k.side)} <span class="small">${esc(k.game)}</span></td><td class="num">${esc(k.score)}</td><td class="num ${k.outcome === 'win' ? 'green' : k.outcome === 'loss' ? 'red' : ''}">${k.outcome === 'win' ? 'W' : k.outcome === 'loss' ? 'L' : 'P'}</td></tr>`).join('')}</table></details>` : ''}
   </div>`;

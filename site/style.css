@@ -21,7 +21,7 @@ main { padding: 10px 12px; max-width: 760px; margin: 0 auto; }
 .name { font-weight: 600; }
 .small { font-size: 12px; color: var(--dim); }
 .big { font-size: 20px; font-weight: 700; }
-.green { color: var(--green); } .red { color: var(--red); } .amber { color: var(--amber); } .blue { color: var(--blue); }
+.green { color: var(--green); } .red { color: var(--red); } .amber { color: var(--amber); } .violet { color: var(--violet); } .blue { color: var(--blue); }
 .tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .tag { font-size: 11px; padding: 3px 7px; border-radius: 6px; background: #1e1e21; color: var(--dim); }
 .tag.good { background: rgba(46,204,113,.15); color: var(--green); }
@@ -285,6 +285,8 @@ body.light .warncard { background: #fff7e6; }
 /* App's lean on game lines: green = likes it, yellow = lean, red = doesn't like it */
 .ob.static.lg { background: rgba(34, 216, 143, 0.16); border-color: var(--green); }
 .ob.static.lg b { color: var(--green); }
+.ob.static.lv { background: rgba(166, 139, 255, 0.16); border-color: var(--violet); }
+.ob.static.lv b { color: var(--violet); }
 .ob.static.ly { background: rgba(255, 194, 75, 0.14); border-color: var(--amber); }
 .ob.static.ly b { color: var(--amber); }
 .ob.static.lr { background: rgba(255, 97, 112, 0.12); border-color: var(--red); }

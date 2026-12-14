@@ -326,7 +326,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     await empty('best/Games'); await overflow('best/Games');
     // Colored lines on the home game cards, and the reasons on the game page.
     await pg.evaluate(() => { location.hash = ''; }); await tap('#tabs [data-tab="games"]', 'games');
-    const colors = await pg.evaluate(() => ({ green: document.querySelectorAll('#view .ob.lg').length, yellow: document.querySelectorAll('#view .ob.ly').length, red: document.querySelectorAll('#view .ob.lr').length }));
+    const colors = await pg.evaluate(() => ({ green: document.querySelectorAll('#view .ob.lg').length, violet: document.querySelectorAll('#view .ob.lv').length, yellow: document.querySelectorAll('#view .ob.ly').length, red: document.querySelectorAll('#view .ob.lr').length }));
     const formGames = await pg.evaluate(() => D.games.filter((g) => g.form).length);
     note(`Game card colors: ${JSON.stringify(colors)} | games with team form: ${formGames}`);
     const gid = await pg.evaluate(() => (D.games.find((g) => g.state === 'pre' && g.lines && !['EPL', 'LALIGA', 'UCL'].includes(g.league)) || {}).id);
