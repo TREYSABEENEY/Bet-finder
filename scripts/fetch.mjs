@@ -235,7 +235,8 @@ for (const lg of leagues) {
 // Lines are refreshed from ESPN's DraftKings odds for games in the next 36 hours.
 async function collegeLeague(lg) {
   const span = lg === 'NCAAF' ? 7 : 1; // bowl season: football games are spread over the week
-  const days = Array.from({ length: span + 1 }, (_, d) => new Date(gameDay.getTime() + d * 24 * HOUR));
+  // Also the last 2 days, so finished games are still seen and their game picks get graded.
+  const days = Array.from({ length: span + 3 }, (_, d) => new Date(gameDay.getTime() + (d - 2) * 24 * HOUR));
   const lists = await Promise.all(days.map((d) => espnGames(lg, d)));
   const all = [];
   for (const g of lists.flat()) if (!all.find((x) => x.id === g.id)) all.push(g);
