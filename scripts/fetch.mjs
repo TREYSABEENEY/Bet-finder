@@ -73,6 +73,7 @@ function boardPlan() {
 }
 const inGameHours = () => { const h = now.getUTCHours(); return h >= 15 || h < 5; };
 
+const extrasAll = []; // every other DraftKings market (team totals, periods, scorers), see gameExtras in sources.mjs
 const games = [], injuries = [], dkProps = [], ppLines = [], bookLines = [], udLines = [], unknown = {};
 const b2b = new Set();
 
@@ -111,6 +112,7 @@ for (const lg of leagues) {
   const propGames = lgGames.filter((g) => g.state !== 'post' && new Date(g.start) - now < (lg === 'NFL' ? 8 * 24 : 36) * HOUR).map((g) => g.id);
   const dk = await espnDraftKingsProps(lg, propGames);
   dkProps.push(...dk.props);
+  extrasAll.push(...(dk.extras || []));
 
   // ESPN has lines but no prices for a game starting within 30 hours: get DraftKings' prices from The Odds API.
   // At most twice per game (when first seen, and again in the last 4 hours if ESPN still has none),
@@ -978,6 +980,55 @@ try {
 writeJSON(GP_F, gamePicks);
 writeJSON(path.join(OUT, 'game-picks.json'), gamePicks);
 record.games = gameRecord;
+
+// ---------------- More bets: team totals, halves/quarters/periods, scorers ----------------
+// Two-sided markets: fair chance with DraftKings' cut removed. Team totals also get the app's lean from last-10 scoring.
+// One-sided markets: estimated chance (price minus a typical 7% one-way cut) next to how often the player did it lately.
+{
+  const TT_THR = { NBA: 4, NFL: 3, NHL: 0.4 };
+  const ONE_CUT = 0.07;
+  const impl = (a) => (a == null ? null : a < 0 ? -a / (-a + 100) : 100 / (a + 100));
+  for (const g of games) {
+    const ex = extrasAll.filter((x) => x.gameId === g.id);
+    if (!ex.length || g.state === 'post') continue;
+    const ab = (id) => (id === g.home.id ? g.home.abbr : id === g.away.id ? g.away.abbr : null);
+    const more = { teamTotals: [], periods: [], oneway: [] };
+    for (const x of ex) {
+      if (x.kind === 'teamTotal') {
+        const team = ab(x.team); if (!team || x.fairOver == null) continue;
+        const full = /^Team Total (Points|Goals)( \(Excl OT\))?$/.test(x.market);
+        let proj = null, lean = null;
+        const F = g.form; const me = team === g.home.abbr ? F?.home?.last10 : F?.away?.last10, op = team === g.home.abbr ? F?.away?.last10 : F?.home?.last10;
+        if (full && me?.n >= 5 && op?.n >= 5 && me.pf != null && op.pa != null) {
+          proj = Math.round(((me.pf + op.pa) / 2) * 10) / 10;
+          const thr = TT_THR[g.league];
+          if (thr && Math.abs(proj - x.line) >= thr) lean = proj > x.line ? 'Over' : 'Under';
+        }
+        more.teamTotals.push({ market: x.market, team, line: x.line, over: x.over, under: x.under, fairOver: round(x.fairOver), proj, lean });
+      } else if (x.kind === 'total') more.periods.push({ market: x.market, kind: 'total', line: x.line, over: x.over, under: x.under, fairOver: round(x.fairOver) });
+      else if (x.kind === 'spread' || x.kind === 'ml') { const A = ab(x.teamA), B = ab(x.teamB); if (A && B && x.fairA != null) more.periods.push({ market: x.market, kind: x.kind, teamA: A, teamB: B, pointA: x.pointA ?? null, a: x.a, b: x.b, fairA: round(x.fairA) }); }
+      else if (x.kind === 'ml3') { const A = ab(x.teamA), B = ab(x.teamB); if (A && B) more.periods.push({ market: x.market, kind: 'ml3', teamA: A, teamB: B, a: x.a, b: x.b, c: x.c, fairA: round(x.fairA), fairB: round(x.fairB), fairC: round(x.fairC) }); }
+      else if (x.kind === 'oneway') {
+        const who = names[`${g.league}|${x.athleteId}`]; if (!who?.name) continue;
+        const est = Math.max(0.01, impl(x.price) * (1 - ONE_CUT));
+        // How often the player did it in recent games (only where the game log has the stat).
+        const lg0 = (logs[g.league]?.[x.athleteId]?.games || []).slice(0, 10);
+        let hit = null;
+        if (x.code === 'goal' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 1).length, n: v.length }; }
+        if (x.code === 'goal2' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 2).length, n: v.length }; }
+        if (x.code === 'dd' && lg0.some((r) => r.pts != null)) { const v = lg0.filter((r) => r.pts != null); hit = { k: v.filter((r) => [r.pts, r.reb, r.ast].filter((y) => y >= 10).length >= 2).length, n: v.length }; }
+        if (x.code === 'td3' && lg0.some((r) => r.pts != null)) { const v = lg0.filter((r) => r.pts != null); hit = { k: v.filter((r) => [r.pts, r.reb, r.ast].filter((y) => y >= 10).length >= 3).length, n: v.length }; }
+        // Stats-based chance, pulled hard toward the price (10 games is a small sample).
+        const statsP = hit && hit.n >= 5 ? (hit.k + est * 10) / (hit.n + 10) : null;
+        more.oneway.push({ market: x.market, code: x.code, player: who.name, team: who.team || null, price: x.price, est: round(est), hit, statsP: round(statsP),
+          lean: statsP != null && statsP - est >= 0.03 ? 'Stats like it' : null });
+      }
+    }
+    more.oneway.sort((a, b) => a.market.localeCompare(b.market) || b.est - a.est);
+    if (more.teamTotals.length || more.periods.length || more.oneway.length) g.more = more;
+  }
+  console.log(`More bets: ${games.filter((g) => g.more).length} games | team totals ${games.reduce((s0, g) => s0 + (g.more?.teamTotals.length || 0), 0)} | period lines ${games.reduce((s0, g) => s0 + (g.more?.periods.length || 0), 0)} | scorer/special markets ${games.reduce((s0, g) => s0 + (g.more?.oneway.length || 0), 0)}`);
+}
 
 const latest = {
   updated: t,

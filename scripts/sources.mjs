@@ -1,5 +1,5 @@
 // Each function here pulls one free data source and returns clean, simple objects.
-import { getJSON, getText, parseAmerican, devig, normName, statCode, pool, sourceLog } from './lib.mjs';
+import { getJSON, getText, parseAmerican, devig, devigPower, normName, statCode, pool, sourceLog } from './lib.mjs';
 const sourceLogPush = (name, ok, status) => sourceLog.push({ name, ok, status, at: new Date().toISOString() });
 
 export const LEAGUES = {
@@ -191,7 +191,7 @@ const SPORT_PATH = { NBA: 'basketball/leagues/nba', NFL: 'football/leagues/nfl',
 export const dkTypeMap = {};
 export async function espnDraftKingsProps(league, gameIds) {
   const unknownStats = new Set();
-  const props = [];
+  const props = [], extras = [];
   await pool(gameIds, 4, async (gid) => {
     const items = [];
     for (let page = 1; page <= 4; page++) {
@@ -201,6 +201,7 @@ export async function espnDraftKingsProps(league, gameIds) {
       items.push(...(j.items || []));
       if (page >= (j.pageCount || 1)) break;
     }
+    try { extras.push(...gameExtras(items, gid, league)); } catch { /* extras are optional */ }
     for (let i = 0; i + 1 < items.length; i++) {
       const o = items[i], u = items[i + 1];
       const tn = (o.type?.name || '').replace(/\s*\(incl\.? overtime\)/i, '');
@@ -225,7 +226,62 @@ export async function espnDraftKingsProps(league, gameIds) {
       });
     }
   });
-  return { props, unknownStats: [...unknownStats] };
+  return { props, unknownStats: [...unknownStats], extras };
+}
+
+// ---------------- Every other DraftKings market on the same ESPN feed ----------------
+// Two-sided game markets (team totals, half/quarter/period totals, spreads and moneylines) get a fair chance with the
+// cut removed. One-sided player markets (anytime goal scorer, double-double, first basket...) only have one price,
+// so their fair chance is an estimate (price minus a typical one-way cut), like soccer props.
+const ONE_WAY = { 'Anytime Goalscorer': 'goal', 'Anytime Touchdown Scorer': 'td', 'To Record a Double Double': 'dd', 'To Record a Triple Double': 'td3',
+  'First Goalscorer': 'first', 'First Basket': 'first', 'First Touchdown Scorer': 'first', '1st Team FG Scorer': 'firstTeam', 'First Team Goalscorer': 'firstTeam',
+  'To Score 2+ Goals': 'goal2', 'Player to score 2 or more touchdowns': 'td2' };
+function gameExtras(items, gid, league) {
+  const out = [];
+  const tid = (x) => x.team?.$ref?.match(/teams\/(\d+)/)?.[1] || null;
+  const am = (x) => parseAmerican(x.odds?.american?.value);
+  const by = new Map();
+  for (const x of items) { const t = x.type?.name || ''; if (!by.has(t)) by.set(t, []); by.get(t).push(x); }
+  for (const [type, list] of by) {
+    const name = type.replace(/\s*\(incl\.? overtime\)/i, '');
+    if (ONE_WAY[type]) {
+      for (const x of list) {
+        const aid = x.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1]; const price = am(x);
+        if (aid && price != null) out.push({ gameId: String(gid), league, kind: 'oneway', code: ONE_WAY[type], market: name, athleteId: aid, price });
+      }
+      continue;
+    }
+    if (list.some((x) => x.athlete)) continue; // player markets are handled as props
+    if (/milestone|overtime|both teams|first team to score|exact|race/i.test(name)) continue;
+    if (list.some((x) => /\+$/.test(x.current?.target?.displayValue || ''))) continue; // "7+" ladders
+    if (/moneyline/i.test(name)) {
+      const teams = list.filter((x) => tid(x) && am(x) != null);
+      if (teams.length === 2 && list.length === 2) out.push({ gameId: String(gid), league, kind: 'ml', market: name, teamA: tid(teams[0]), teamB: tid(teams[1]), a: am(teams[0]), b: am(teams[1]), fairA: devig(am(teams[0]), am(teams[1])) });
+      else if (list.length === 3) { // period moneyline with a draw (hockey periods)
+        const t = list.filter((x) => tid(x)), d = list.find((x) => !tid(x));
+        if (t.length === 2 && d && [...t, d].every((x) => am(x) != null)) {
+          const f = devigPower([am(t[0]), am(t[1]), am(d)]);
+          if (f) out.push({ gameId: String(gid), league, kind: 'ml3', market: name, teamA: tid(t[0]), teamB: tid(t[1]), a: am(t[0]), b: am(t[1]), c: am(d), fairA: f[0], fairB: f[1], fairC: f[2] });
+        }
+      }
+      continue;
+    }
+    if (/spread/i.test(name)) {
+      if (list.length === 2 && list.every((x) => tid(x) && am(x) != null && x.current?.target?.value != null))
+        out.push({ gameId: String(gid), league, kind: 'spread', market: name, teamA: tid(list[0]), teamB: tid(list[1]), pointA: list[0].current.target.value, a: am(list[0]), b: am(list[1]), fairA: devig(am(list[0]), am(list[1])) });
+      continue;
+    }
+    if (/total/i.test(name)) {
+      // Over and Under come as consecutive items with the same line (same order as player props: Over first).
+      for (let i = 0; i + 1 < list.length; i += 2) {
+        const o = list[i], u = list[i + 1];
+        const line = o.current?.target?.value;
+        if (line == null || line !== u.current?.target?.value || tid(o) !== tid(u) || am(o) == null || am(u) == null) continue;
+        out.push({ gameId: String(gid), league, kind: tid(o) ? 'teamTotal' : 'total', market: name, team: tid(o), line, over: am(o), under: am(u), fairOver: devig(am(o), am(u)) });
+      }
+    }
+  }
+  return out;
 }
 
 // ---------------- Soccer player props (DraftKings via ESPN) ----------------

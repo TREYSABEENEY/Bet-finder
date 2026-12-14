@@ -971,7 +971,8 @@ function viewGame(id) {
   const sec = soccer && !['best', 'players'].includes(gameSection) ? 'players' : college && ['best', 'players'].includes(gameSection) ? 'teams' : gameSection;
   if (g.state === 'pre') h += leanSummary(g);
   if (college) h += `<div class="note">College has game picks only. No free source carries college player props (DraftKings doesn't publish them to ESPN), so there's no Players tab.${g.neutral ? ' Neutral site, so no home-field edge is counted.' : ''}</div>`;
-  h += seg('gsec', college ? [['teams', 'Team Stats'], ['money', 'Public & Money'], ['injuries', 'Injuries']] : soccer ? [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`]] : [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`], ['money', 'Public & Money'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], sec);
+  const moreTab = g.more && g.state === 'pre' ? [['more', 'More bets']] : [];
+  h += seg('gsec', college ? [['teams', 'Team Stats'], ['money', 'Public & Money'], ['injuries', 'Injuries'], ...moreTab] : soccer ? [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`]] : [['players', 'Players & Props'], ['best', `Best Bets (${best.length})`], ...moreTab, ['money', 'Public & Money'], ['teams', 'Team Stats'], ['injuries', 'Injuries']], sec);
 
   if (sec === 'best') {
     if (g.state === 'in') {
@@ -1009,6 +1010,8 @@ function viewGame(id) {
     }
     const unknown = props.filter((p) => p.team !== g.home.abbr && p.team !== g.away.abbr && available(p));
     if (unknown.length) h += '<h2>Other players</h2>' + rows(unknown);
+  } else if (sec === 'more') {
+    h += moreBets(g);
   } else if (sec === 'teams') {
     h += teamCompare(g);
   } else if (sec === 'money') {
@@ -1028,6 +1031,40 @@ function viewGame(id) {
       const list = (D.injuries || []).filter((i) => i.league === g.league && i.team === g[side].name);
       h += `<h2>${esc(g[side].name)}</h2>` + (list.length ? list.map((i) => `<div class="card"><div class="between"><b>${esc(i.player)}</b><span class="tag ${/out/i.test(i.status) ? 'bad' : 'warn'}">${esc(i.status)}</span></div><div class="small">${esc(i.pos || '')} ${esc(i.note || '')}</div></div>`).join('') : '<div class="small">No injuries listed.</div>');
     }
+  }
+  return h;
+}
+
+// Every other DraftKings market for this game: team totals (with the app's lean), halves/quarters/periods, scorers.
+function moreBets(g) {
+  const M = g.more; if (!M) return '<div class="empty">No other markets posted for this game yet.</div>';
+  const cell = (label, price, fair, on) => `<div class="ob static ${on ? 'ly' : ''}"><small>${esc(label)}</small><b>${pct(fair)}</b><small>${odds(price)}</small></div>`;
+  let h = '<div class="note">Every other market DraftKings has for this game. Percentages are the fair chance with DraftKings\' cut removed. Prices refresh every 5 minutes.</div>';
+  if (M.teamTotals.length) {
+    h += '<h3>Team totals</h3>';
+    for (const x of M.teamTotals) {
+      const why = x.proj != null ? `Last 10 games project about ${x.proj}${x.lean ? ` · <span class="amber">● Slight lean ${x.lean === 'Over' ? 'Over' : 'Under'}</span>` : ' · no lean'}` : 'No team-form projection for this one';
+      h += `<div class="card"><div class="between"><div><b>${esc(x.team)}</b> <span class="small">${esc(x.market)} ${x.line}</span><div class="small">${why}</div></div><div class="obtns">${cell('Over', x.over, x.fairOver, x.lean === 'Over')}${cell('Under', x.under, 1 - x.fairOver, x.lean === 'Under')}</div></div></div>`;
+    }
+  }
+  if (M.periods.length) {
+    h += '<h3>Halves, quarters and periods</h3><div class="card"><table><tr><th>Market</th><th class="num">Side</th><th class="num">Price</th><th class="num">Fair</th></tr>';
+    for (const x of M.periods) {
+      const rows = x.kind === 'total' ? [[`Over ${x.line}`, x.over, x.fairOver], [`Under ${x.line}`, x.under, 1 - x.fairOver]]
+        : x.kind === 'spread' ? [[`${x.teamA} ${x.pointA > 0 ? '+' : ''}${x.pointA}`, x.a, x.fairA], [`${x.teamB} ${-x.pointA > 0 ? '+' : ''}${-x.pointA}`, x.b, 1 - x.fairA]]
+        : x.kind === 'ml3' ? [[x.teamA, x.a, x.fairA], [x.teamB, x.b, x.fairB], ['Tie', x.c, x.fairC]] : [[x.teamA, x.a, x.fairA], [x.teamB, x.b, 1 - x.fairA]];
+      h += rows.map((r, i) => `<tr><td>${i ? '' : esc(x.market)}</td><td class="num">${esc(r[0])}</td><td class="num">${odds(r[1])}</td><td class="num">${pct(r[2])}</td></tr>`).join('');
+    }
+    h += '</table><div class="small" style="margin-top:6px">The app has no model for these yet, so it shows the fair price only (no pick).</div></div>';
+  }
+  if (M.oneway.length) {
+    h += '<h3>Scorers and specials</h3><div class="note"><span class="tag warn">Estimate</span> DraftKings only prices the Yes side, so the chance is an estimate. "Lately" is how often the player did it in their last games. Use these as leans, not locks.</div>';
+    let cur = null;
+    for (const x of M.oneway) {
+      if (x.market !== cur) { h += `${cur ? '</table></div>' : ''}<div class="card"><b>${esc(x.market)}</b><table><tr><th>Player</th><th class="num">Price</th><th class="num">Chance</th><th class="num">Lately</th></tr>`; cur = x.market; }
+      h += `<tr><td>${esc(x.player)} <span class="small">${esc(x.team || '')}</span>${x.lean ? ' <span class="tag good" style="font-size:10px">✓ Stats like it</span>' : ''}</td><td class="num">${odds(x.price)}</td><td class="num">~${pct(x.est)}</td><td class="num">${x.hit ? `${x.hit.k}/${x.hit.n}` : '–'}</td></tr>`;
+    }
+    h += '</table></div>';
   }
   return h;
 }

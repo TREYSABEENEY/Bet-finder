@@ -128,11 +128,17 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   await tap('#tabs [data-tab="games"]', 'games');
   const hrefs = await pg.locator('a.ev').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
   note(`Game cards: ${hrefs.length}`);
+  let moreSeen = 0;
   for (const h of hrefs.slice(0, 12)) {
     await pg.evaluate((x) => { location.hash = x; }, h); await pg.waitForTimeout(400);
     const title = (await pg.locator('.gamehead').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 60);
     for (const sec of ['best', 'money', 'players', 'teams', 'injuries']) {
       await tap(`[data-gsec="${sec}"]`, `${title} ${sec}`); await empty(`${title}/${sec}`); await overflow(`${title}/${sec}`);
+    }
+    if (await pg.locator('[data-gsec="more"]').count()) {
+      moreSeen++;
+      await tap('[data-gsec="more"]', `${title} more`); await empty(`${title}/more`); await overflow(`${title}/more`);
+      if (!(await pg.locator('#view h3').count())) bad(`${title}: More bets tab has no sections`);
     }
     // open a player section, tap More: section must stay open
     await tap('[data-gsec="players"]', 'players');
@@ -340,6 +346,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     }
   }
 
+  note(`More bets tab checked on ${moreSeen} game pages`);
   // ---- college: own tabs, kept off the All board, game page has picks and no Players tab ----
   {
     const cnt = await pg.evaluate(() => ({ cbb: D.games.filter((g) => g.league === 'NCAAB').length, cfb: D.games.filter((g) => g.league === 'NCAAF').length }));
