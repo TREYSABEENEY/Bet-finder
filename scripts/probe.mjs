@@ -1,34 +1,31 @@
-// Diagnostic: NFL props as published vs ESPN's current DraftKings lines; injury flags.
-const D = await (await fetch('https://treysabeeney.github.io/Bet-finder/data/latest.json?t=' + Date.now())).json();
-console.log('UPDATED', D.updated);
-const nfl = D.props.filter((p) => p.league === 'NFL');
-const priced = nfl.filter((p) => p.dk.over != null);
-console.log('NFL props', nfl.length, 'priced', priced.length, 'stats', JSON.stringify(priced.reduce((o, p) => ((o[p.stat] = (o[p.stat] || 0) + 1), o), {})));
-const inj = nfl.filter((p) => p.injury); const byStatus = {}; for (const p of inj) byStatus[p.injury.status] = (byStatus[p.injury.status] || 0) + 1;
-console.log('INJ flagged props', inj.length, JSON.stringify(byStatus));
-const seen = new Set();
-for (const p of inj) { if (seen.has(p.player)) continue; seen.add(p.player); if (seen.size > 25) break; console.log('INJ', p.player, p.team, '|', p.injury.status, '|', (p.injury.note || '').slice(0, 80), '| official', p.injury.official); }
-// ESPN current lines for the priced props
-const byGame = {};
-for (const p of priced) (byGame[p.gameId] ||= []).push(p);
-let same = 0, diff = 0; const diffs = [];
-for (const [gid, ps] of Object.entries(byGame)) {
-  const items = [];
-  for (let page = 1; page <= 3; page++) {
-    const j = await (await fetch(`https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/events/${gid}/competitions/${gid}/odds/100/propBets?limit=1000&page=${page}`)).json();
-    items.push(...(j.items || [])); if (page >= (j.pageCount || 1)) break;
+// Diagnostic: which sportsbooks ESPN's free feed carries for NFL (game lines and player props), and whether props have prices.
+const base = 'https://sports.core.api.espn.com/v2/sports/football/leagues/nfl';
+const sb = await (await fetch('https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard')).json();
+let evs = (sb.events || []).filter((e) => e.status?.type?.state === 'pre');
+const wk = sb.week?.number;
+if (wk) { const nx = await (await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?week=${wk + 1}`)).json(); evs = [...evs, ...(nx.events || []).filter((e) => e.status?.type?.state === 'pre')]; }
+console.log('EVENTS', evs.length, evs.slice(0, 6).map((e) => e.shortName + ' ' + e.date).join(' | '));
+const tryIds = [100, 38, 58, 59, 1001, 1002, 1003, 1004, 200, 2000, 25, 31, 36, 40, 41, 43, 45, 47, 1008, 1009, 1010, 1011];
+for (const e of evs.slice(0, 4)) {
+  const od = await (await fetch(`${base}/events/${e.id}/competitions/${e.id}/odds`)).json();
+  console.log('GAMELINE PROVIDERS', e.shortName, JSON.stringify((od.items || []).map((x) => [x.provider?.id, x.provider?.name])));
+  const ids = [...new Set([...tryIds.map(String), ...(od.items || []).map((x) => String(x.provider?.id))])];
+  const found = [];
+  for (const id of ids) {
+    const r = await fetch(`${base}/events/${e.id}/competitions/${e.id}/odds/${id}/propBets?limit=1000`);
+    if (!r.ok) continue;
+    const j = await r.json(); if (!j.count) continue;
+    const items = j.items || [];
+    const priced = items.filter((x) => x.odds?.american?.value != null || x.current?.over?.american != null).length;
+    const types = [...new Set(items.map((x) => x.type?.name))].slice(0, 12);
+    found.push(`${id}: ${j.count} props, ${priced} priced on page 1 | ${types.join('; ')}`);
   }
-  const map = { rec_yds: /Receiving Yards/, pass_yds: /Total Passing Yards/ };
-  for (const p of ps) {
-    const re = map[p.stat]; if (!re) continue;
-    const it = items.find((x) => re.test(x.type?.name || '') && !/Longest/.test(x.type?.name) && (x.athlete?.$ref || '').includes(`/athletes/${p.athleteId}?`));
-    const cur = it?.current?.target?.value;
-    if (cur == null) continue;
-    if (cur === p.dk.line) same++; else { diff++; if (diffs.length < 25) diffs.push(`${p.player} ${p.stat} app ${p.dk.line} (updated ${p.dk.updated}) vs ESPN now ${cur}`); }
-  }
+  console.log('PROPS', e.shortName, found.length ? found.join(' || ') : 'none');
 }
-console.log('LINES same', same, 'different', diff); for (const d of diffs) console.log('DIFF', d);
-const top = priced.map((p) => ({ p, side: p.fairOver >= 0.5 ? 'Over' : 'Under', prob: Math.max(p.fairOver, 1 - p.fairOver) })).sort((a, b) => b.prob - a.prob).slice(0, 15);
-for (const t of top) console.log('TOP', t.p.player, t.p.stat, 'line', t.p.line, 'dk', t.p.dk.line, t.p.dk.over, t.p.dk.under, 'fair', t.p.fairOver, 'pp', JSON.stringify(t.p.pp), 'role', t.p.role, 'books', (t.p.market?.books || []).map((b) => b.book + ':' + b.line + ':' + b.fair).join(','));
-const g = D.games.filter((x) => x.league === 'NFL' && x.state === 'pre').slice(0, 3).map((x) => `${x.away.abbr}@${x.home.abbr} ${x.lines?.details} ou ${x.lines?.total}`);
-console.log('GAMES', g.join(' | '));
+// Same check for NBA as a control (DraftKings prices there still work).
+const nb = await (await fetch('https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard')).json();
+const ne = (nb.events || []).find((e) => e.status?.type?.state === 'pre');
+if (ne) {
+  const od = await (await fetch(`https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/${ne.id}/competitions/${ne.id}/odds`)).json();
+  console.log('NBA PROVIDERS', ne.shortName, JSON.stringify((od.items || []).map((x) => [x.provider?.id, x.provider?.name])));
+}
