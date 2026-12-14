@@ -950,7 +950,7 @@ try {
   gameRecord = {
     graded: done.length, pending: Object.values(gamePicks).filter((k) => !k.result).length,
     byGroup: Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, tally(v)])),
-    recent: done.sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 150)
+    recent: done.sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 600)
       .map((k) => ({ league: k.league, game: k.game, start: k.start, market: k.market, side: k.side, label: k.label, prob: k.prob, outcome: k.result.outcome, score: `${k.result.away}-${k.result.home}` })),
   };
   console.log(`Game picks: ${gameRecord.graded} graded, ${gameRecord.pending} pending`);

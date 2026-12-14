@@ -1169,6 +1169,7 @@ function appRecord() {
 }
 
 // Record of the green/yellow game picks (total, spread, winner), graded from final scores. Follows the sport tab.
+let gpOpen = null; // which Game picks record row is expanded
 function gameRecordCard() {
   const G = D?.record?.games;
   const title = '<h2>Game picks record</h2>';
@@ -1185,12 +1186,17 @@ function gameRecordCard() {
       if (!t.n) continue;
       const won = t.w + t.l ? t.w / (t.w + t.l) : null;
       const cls = lb === 'Lean' || lb === 'Strong favorite' ? 'green' : 'amber';
-      rows.push(`<tr><td>${mk} · <span class="${cls}">${esc(lb)}</span></td><td class="num">${t.w}-${t.l}${t.p ? '-' + t.p : ''}</td><td class="num">${won == null ? '–' : pct(won)}</td><td class="num">${pct(t.said / t.n)}</td></tr>`);
+      const gk = `${mk}|${lb}`, open = gpOpen === gk;
+      rows.push(`<tr class="gprow" data-gprow="${esc(gk)}" style="cursor:pointer"><td>${open ? '▾' : '▸'} ${mk} · <span class="${cls}">${esc(lb)}</span></td><td class="num">${t.w}-${t.l}${t.p ? '-' + t.p : ''}</td><td class="num">${won == null ? '–' : pct(won)}</td><td class="num">${pct(t.said / t.n)}</td></tr>`);
+      if (open) {
+        const list = (G.recent || []).filter(inLeague).filter((k) => k.market === mk && k.label === lb);
+        rows.push(`<tr><td colspan="4" style="padding:0 0 8px"><table class="small">${list.map((k) => `<tr><td>${esc(k.side)} <span class="small">${esc(k.game)} · ${new Date(k.start).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span></td><td class="num">${esc(k.score)}</td><td class="num">${pct(k.prob)}</td><td class="num ${k.outcome === 'win' ? 'green' : k.outcome === 'loss' ? 'red' : ''}">${k.outcome === 'win' ? 'W' : k.outcome === 'loss' ? 'L' : 'P'}</td></tr>`).join('') || '<tr><td>No picks in this group yet.</td></tr>'}</table></td></tr>`);
+      }
     }
   }
   const recent = (G.recent || []).filter(inLeague).filter((k) => !/Coin flip|Toss-up/.test(k.label));
   if (!rows.length) return title + `<div class="note">Game picks are graded from final scores starting ${G.graded ? 'now' : 'today'}. ${G.pending ? `${G.pending} picks are waiting on games to finish.` : ''} Results show up here after the first games end.</div>`;
-  return title + `<div class="card"><div class="small">The green and yellow picks on the game cards, using the last pick before each game started. "Said" is the chance the app gave; over many games "Won" should land close to it.</div>
+  return title + `<div class="card"><div class="small">The green and yellow picks on the game cards, using the last pick before each game started. "Said" is the chance the app gave; over many games "Won" should land close to it. Tap a row to see every pick in it.</div>
     <table style="margin-top:8px"><tr><th></th><th class="num">W-L</th><th class="num">Won</th><th class="num">Said</th></tr>${rows.join('')}</table>
     ${recent.length ? `<details style="margin-top:8px"><summary>Recent graded game picks</summary><table><tr><th>Pick</th><th class="num">Final</th><th class="num">Result</th></tr>${recent.slice(0, 30).map((k) => `<tr><td>${esc(k.side)} <span class="small">${esc(k.game)}</span></td><td class="num">${esc(k.score)}</td><td class="num ${k.outcome === 'win' ? 'green' : k.outcome === 'loss' ? 'red' : ''}">${k.outcome === 'win' ? 'W' : k.outcome === 'loss' ? 'L' : 'P'}</td></tr>`).join('')}</table></details>` : ''}
   </div>`;
@@ -1344,6 +1350,7 @@ $('#view').addEventListener('click', (e) => {
   const fv = e.target.closest('[data-fav]');
   if (fv) { e.preventDefault(); e.stopPropagation(); const k = fv.dataset.fav; favs.has(k) ? favs.delete(k) : favs.add(k); saveFavs(); render(); return; }
   const qb = e.target.closest('[data-q]'); if (qb) { playerQuery = qb.dataset.q; render(); return; }
+  const gr = e.target.closest('[data-gprow]'); if (gr) { gpOpen = gpOpen === gr.dataset.gprow ? null : gr.dataset.gprow; render(); return; }
   const gs = e.target.closest('[data-gsec]'); if (gs) { gameSection = gs.dataset.gsec; render(); return; }
   const go = e.target.closest('[data-goto]'); if (go) { const [tab, sub] = go.dataset.goto.split(':'); S.tab = tab; if (tab === 'odds' && sub) oddsSec = sub; if (tab === 'best' && sub) bestCat = sub; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); return; }
   const sp = e.target.closest('[data-sharepick]'); if (sp) { const p = (D.props || []).find((q) => pid(q) === sp.dataset.sharepick); const pe = p && edgeOf(p); if (p && pe) { const txt = `${p.player} ${pe.side === 'Over' ? 'More' : 'Less'} ${pe.line} ${p.statLabel} (${p.team || ''}${p.opp ? ' vs ' + p.opp : ''}): ${pct(pe.prob)} fair chance, ${pe.edge >= 0 ? '+' : ''}${(pe.edge * 100).toFixed(1)}% edge${whyLine(p) ? '. ' + whyLine(p) : ''}.`; const url = location.origin + location.pathname; if (navigator.share) navigator.share({ title: 'Bet Finder pick', text: txt, url }).catch(() => {}); else navigator.clipboard?.writeText(txt + ' ' + url).then(() => alertSoft('Pick copied')); } return; }
