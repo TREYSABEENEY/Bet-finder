@@ -40,6 +40,15 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     for (const g of D.games) {
       if (g.state === 'pre' && now - new Date(g.start) > 45 * 60e3) out.issues.push(`game ${g.away.abbr}@${g.home.abbr} still "upcoming" ${Math.round((now - new Date(g.start)) / 60e3)} min after start`);
       if (!g.home?.abbr || !g.away?.abbr) out.issues.push(`game ${g.id} missing team`);
+      if (g.more) {
+        const okP = (x) => x > 0 && x < 1, okO = (x) => Number.isFinite(x) && Math.abs(x) >= 100;
+        const nm = `${g.away.abbr}@${g.home.abbr}`;
+        for (const t of g.more.teamTotals) if (!okP(t.fairOver) || !okO(t.over) || !okO(t.under) || !Number.isFinite(t.line) || !t.team) out.issues.push(`${nm} team total bad: ${JSON.stringify(t).slice(0, 120)}`);
+        for (const t of g.more.periods) if (!okP(t.fairOver ?? t.fairA) || !okO(t.a ?? t.over)) out.issues.push(`${nm} period line bad: ${JSON.stringify(t).slice(0, 120)}`);
+        for (const t of g.more.oneway) if (!okP(t.est) || !okO(t.price) || !t.player) out.issues.push(`${nm} scorer market bad: ${JSON.stringify(t).slice(0, 120)}`);
+        const ml3 = g.more.periods.filter((t) => t.kind === 'ml3');
+        for (const t of ml3) if (Math.abs(t.fairA + t.fairB + t.fairC - 1) > 0.01) out.issues.push(`${nm} 3-way fair odds don't add to 100%`);
+      }
     }
     const ids = new Set(D.games.map((g) => g.id));
     let noGame = 0, badFair = 0, badOdds = 0, unpriced = 0;
