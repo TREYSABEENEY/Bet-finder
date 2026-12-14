@@ -1,13 +1,18 @@
-// Diagnostic: NHL props in the app vs ESPN.
-const D = await (await fetch('https://treysabeeney.github.io/Bet-finder/data/latest.json?t=' + Date.now())).json();
-const gs = D.games.filter((g) => g.league === 'NHL');
-console.log('NHL GAMES', gs.map((g) => `${g.away.abbr}@${g.home.abbr} ${g.state} ${g.start}`).join(' | '));
-const ps = D.props.filter((p) => p.league === 'NHL');
-const st = {}; for (const p of ps) st[p.stat] = (st[p.stat] || 0) + 1;
-console.log('NHL PROPS', ps.length, 'priced', ps.filter((p) => p.dk.over != null).length, JSON.stringify(st), 'roles', JSON.stringify(ps.reduce((o, p) => ((o[p.role] = (o[p.role] || 0) + 1), o), {})), 'games', JSON.stringify([...new Set(ps.map((p) => p.gameId))]));
-for (const g of gs.filter((g) => g.state === 'pre').slice(0, 3)) {
-  const j = await (await fetch(`https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/${g.id}/competitions/${g.id}/odds/100/propBets?limit=1000`)).json();
-  const items = j.items || []; const t = {}; for (const x of items) t[x.type?.name] = (t[x.type?.name] || 0) + 1;
-  console.log('ESPN', g.away.abbr + '@' + g.home.abbr, 'count', j.count, 'priced', items.filter((x) => x.odds?.american?.value != null).length, JSON.stringify(t).slice(0, 600));
+// Diagnostic: every DraftKings market type ESPN carries per sport, how it's shaped, and a sample.
+const L = { NBA: ['basketball', 'nba'], NHL: ['hockey', 'nhl'], NFL: ['football', 'nfl'], NCAAB: ['basketball', 'mens-college-basketball'], NCAAF: ['football', 'college-football'], EPL: ['soccer', 'eng.1'] };
+for (const [lg, [sp, lc]] of Object.entries(L)) {
+  const q = lg === 'NCAAB' ? '?groups=50&limit=400' : lg === 'NCAAF' ? '?groups=80&limit=400' : '';
+  const sb = await (await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/${sp}/${lc}/scoreboard${q}`)).json();
+  let e = (sb.events || []).find((x) => x.status?.type?.state === 'pre');
+  if (!e && lg === 'NFL') { const nx = await (await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/${sp}/${lc}/scoreboard?week=${(sb.week?.number || 0) + 1}`)).json(); e = (nx.events || [])[0]; }
+  if (!e) { console.log('TYPES', lg, 'no upcoming game'); continue; }
+  const items = [];
+  for (let page = 1; page <= 4; page++) {
+    const r = await fetch(`https://sports.core.api.espn.com/v2/sports/${sp}/leagues/${lc}/events/${e.id}/competitions/${e.id}/odds/100/propBets?limit=1000&page=${page}`);
+    if (!r.ok) break; const j = await r.json(); items.push(...(j.items || [])); if (page >= (j.pageCount || 1)) break;
+  }
+  const by = {};
+  for (const x of items) { const t = x.type?.name || '?'; (by[t] ||= { n: 0, priced: 0, ath: 0, team: 0, sample: null }); const o = by[t]; o.n++; if (x.odds?.american?.value != null || x.current?.over?.american != null) o.priced++; if (x.athlete) o.ath++; if (x.team) o.team++; if (!o.sample) o.sample = JSON.stringify({ cur: x.current, odds: x.odds, team: x.team?.$ref?.split('/').pop() }).slice(0, 240); }
+  console.log('TYPES', lg, e.shortName, 'items', items.length);
+  for (const [t, o] of Object.entries(by)) console.log('T', lg, '|', t, '| n', o.n, 'priced', o.priced, 'athlete', o.ath, 'team', o.team, '|', o.sample);
 }
-console.log('UNKNOWN', JSON.stringify(D.unknownStats?.NHL));
