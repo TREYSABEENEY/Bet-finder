@@ -298,6 +298,17 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     });
     if (leak.length) bad(`My Bets NHL tab shows other sports' graded picks: ${leak.join(', ')}`);
     else note('My Bets graded picks follow the sport tab');
+    {
+      await pg.evaluate(() => { S.league = 'ALL'; S.tab = 'log'; render(); }); await pg.waitForTimeout(300);
+      const gr = pg.locator('[data-gprow]').first();
+      if (await gr.count()) {
+        const key = await gr.getAttribute('data-gprow'); await gr.click(); await pg.waitForTimeout(300);
+        const n = await pg.evaluate((k) => { const r = document.querySelector(`[data-gprow="${k}"]`); const nx = r && r.nextElementSibling; return nx ? nx.querySelectorAll('tr').length : 0; }, key);
+        if (!n) bad('Game picks record row did not open its list');
+        else note(`Game picks record: "${key}" opens ${n} picks`);
+        await empty('game picks record list'); await overflow('game picks record list');
+      }
+    }
     await pg.evaluate(() => { S.league = 'ALL'; S.tab = 'games'; render(); });
   }
 
