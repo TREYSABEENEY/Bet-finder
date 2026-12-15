@@ -76,10 +76,11 @@ jobs:
         uses: actions/deploy-pages@v4
 
   # GitHub's own schedule hasn't started, so each manual run queues the next one
-  # about 5 minutes later (approved by trey). The chain only continues from manual runs.
+  # about 5 minutes later (approved by trey). Push and schedule runs also restart the chain, so a
+  # push that bumps the queued run can't stop refreshes. Extra chains die off: only one run can wait.
   next:
     needs: update
-    if: always() && github.event_name == 'workflow_dispatch'
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
