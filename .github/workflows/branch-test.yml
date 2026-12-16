@@ -1,0 +1,24 @@
+# Temporary: dry run of the data job on this branch (no Odds API key, nothing saved or published), then the phone test 3 times.
+name: Branch test
+on:
+  push:
+    branches: [claude/project-thread-r9b67w]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: betdata-none
+          restore-keys: betdata-
+      - run: node scripts/fetch.mjs
+      - name: Second pass finds nothing left to fix
+        run: node scripts/audit.mjs
+      - run: node -e "const D=require('./site/data/latest.json');console.log(JSON.stringify({all:D.record.all,byLeague:D.record.byLeague,check:D.record.check,games:{graded:D.record.games?.graded,allTime:D.record.games?.allTime}}))"
+      - run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: (cd site && python3 -m http.server 8080 >/dev/null 2>&1 &) && sleep 2 && for i in 1 2 3; do echo "=== Bug test run $i ==="; SITE=http://localhost:8080/ node scripts/e2e.cjs || true; done

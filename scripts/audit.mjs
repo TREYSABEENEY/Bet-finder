@@ -34,7 +34,7 @@ async function boxScore(league, gameId) {
       final: !!st.completed || st.state === 'post',
       status: st.name || st.state || '',
       home: Number(side('home')?.score), away: Number(side('away')?.score),
-      players, played, hasBox: Object.keys(players).length > 0,
+      players, played, hasBox: (j.boxscore?.players || []).length >= 2 && Object.keys(players).length > 0,
     };
   }
   summaries.set(key, out);
@@ -42,8 +42,10 @@ async function boxScore(league, gameId) {
 }
 
 // Same column rules as the game logs (sources.mjs LOG_COLS), read from the box score row.
-function statFromBox(row, code) {
-  const parts = LOG_COLS[code];
+// NHL box scores have no "points" column: points = goals + assists.
+const BOX_COLS = { NHL: { pts: [['goals'], ['assists']] } };
+function statFromBox(row, code, league) {
+  const parts = BOX_COLS[league]?.[code] || LOG_COLS[code];
   if (!row || !parts) return null;
   let sum = 0;
   for (const opts of parts) {
@@ -73,18 +75,20 @@ function gameOutcome(k, hs, as) {
 
 // picks / gamePicks: the saved pick objects (changed in place when fix=true).
 // Returns what was checked and every grade that was changed (or would be, when fix=false).
-export async function auditGrades({ picks = {}, gamePicks = {}, now = new Date(), days = 60, fix = false, log = console.log }) {
+// pendingOnly: only grade picks that have no grade yet (every run). Otherwise re-check every pick in the last `days` (once a day).
+export async function auditGrades({ picks = {}, gamePicks = {}, now = new Date(), days = 60, fix = false, pendingOnly = false, log = console.log }) {
   const HOUR = 3600e3;
-  const inRange = (k) => now - new Date(k.start) < days * 24 * HOUR && now - new Date(k.start) > 3 * HOUR;
-  const propIds = Object.keys(picks).filter((id) => inRange(picks[id]) && (picks[id].result || now - new Date(picks[id].start) > 6 * HOUR));
-  const gameIds = Object.keys(gamePicks).filter((id) => inRange(gamePicks[id]) && (gamePicks[id].result || now - new Date(gamePicks[id].start) > 6 * HOUR));
+  // Two hours after the start is the earliest any of these games can end; ESPN's "final" flag decides the rest.
+  const want = (k) => now - new Date(k.start) < days * 24 * HOUR && now - new Date(k.start) > 2 * HOUR && (!pendingOnly || !k.result);
+  const propIds = Object.keys(picks).filter((id) => want(picks[id]));
+  const gameIds = Object.keys(gamePicks).filter((id) => want(gamePicks[id]));
   const need = [...new Set([...propIds.map((id) => `${picks[id].league}|${picks[id].gameId}`), ...gameIds.map((id) => `${gamePicks[id].league}|${gamePicks[id].gameId}`)])];
   await pool(need, 6, (key) => { const [lg, gid] = key.split('|'); return boxScore(lg, gid); });
 
   const rep = { at: now.toISOString(), days, props: { checked: 0, ok: 0, unverified: 0 }, games: { checked: 0, ok: 0, unverified: 0 }, changes: [], unverifiedWhy: {} };
   const why = (r) => { rep.unverifiedWhy[r] = (rep.unverifiedWhy[r] || 0) + 1; };
   const change = (kind, id, k, from, to, note) => {
-    rep.changes.push({ kind, id, league: k.league, start: k.start, what: kind === 'prop' ? `${k.player} ${k.side} ${k.line} ${k.statLabel || k.stat}` : `${k.game} ${k.market} ${k.side}`,
+    rep.changes.push({ kind, id, fromOutcome: from?.outcome || null, toOutcome: to?.outcome || null, league: k.league, start: k.start, what: kind === 'prop' ? `${k.player} ${k.side} ${k.line} ${k.statLabel || k.stat}` : `${k.game} ${k.market} ${k.side}`,
       from: from ? `${from.outcome}${from.value != null ? ` (${from.value})` : from.home != null ? ` (${from.away}-${from.home})` : ''}` : 'ungraded',
       to: to ? `${to.outcome}${to.value != null ? ` (${to.value})` : to.home != null ? ` (${to.away}-${to.home})` : ''}` : 'ungraded (game not final)', note });
   };
@@ -105,7 +109,7 @@ export async function auditGrades({ picks = {}, gamePicks = {}, now = new Date()
     let truth;
     if (!b.played.has(String(k.athleteId))) truth = { value: null, outcome: 'void' };
     else {
-      const v = statFromBox(b.players[String(k.athleteId)], k.stat);
+      const v = statFromBox(b.players[String(k.athleteId)], k.stat, k.league);
       if (v == null) { rep.props.unverified++; why(`${k.league} ${k.stat} not in box score`); continue; }
       truth = { value: v, outcome: propOutcome(k, v) };
     }
@@ -134,9 +138,10 @@ export async function auditGrades({ picks = {}, gamePicks = {}, now = new Date()
     change('game', id, k, cur, truth, !cur ? 'was never graded' : cur.outcome === truth.outcome ? 'final score differed' : 'wrong result');
     if (fix) k.result = { ...truth, checked: now.toISOString() };
   }
-  log(`Grade check (${days} days): props ${JSON.stringify(rep.props)} | game picks ${JSON.stringify(rep.games)} | changes ${rep.changes.length}${fix ? ' (fixed)' : ' (report only)'}`);
+  if (pendingOnly && !rep.changes.length) return rep;
+  log(`Grade check (${pendingOnly ? 'new finals' : `${days} days`}): props ${JSON.stringify(rep.props)} | game picks ${JSON.stringify(rep.games)} | changes ${rep.changes.length}${fix ? ' (fixed)' : ' (report only)'}`);
   if (Object.keys(rep.unverifiedWhy).length) log('Not checked:', JSON.stringify(rep.unverifiedWhy));
-  for (const c of rep.changes.slice(0, 300)) log(`  ${c.kind} ${c.league} ${c.start.slice(0, 10)} ${c.what}: ${c.from} -> ${c.to} [${c.note}]`);
+  for (const c of rep.changes.filter((c) => !pendingOnly || c.note !== 'was never graded').slice(0, 300)) log(`  ${c.kind} ${c.league} ${c.start.slice(0, 10)} ${c.what}: ${c.from} -> ${c.to} [${c.note}]`);
   return rep;
 }
 

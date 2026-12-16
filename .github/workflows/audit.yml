@@ -3,9 +3,6 @@
 name: Grade check report
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-r9b67w]
-    paths: [scripts/audit.mjs, .github/workflows/audit.yml]
 jobs:
   audit:
     runs-on: ubuntu-latest
