@@ -201,6 +201,14 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   await tap('[data-edit]', 'edit bet');
   await pg.locator('#logDelete').click(); await pg.waitForTimeout(300);
   if ((await pg.locator('#view').innerText()).includes('Test pick')) bad('deleted bet still listed');
+  // Odds page must never be just a message: every section shows cards, a table or picks (All sports)
+  await tap('#leagueChips [data-lg="ALL"]', 'all'); await tap('#tabs [data-tab="odds"]', 'odds');
+  for (const sec of ['+EV', 'Arbs', 'Screen', 'Pickem']) {
+    await tap(`[data-osec="${sec}"]`, `odds ${sec}`);
+    const n = await pg.locator('#view .evc, #view .card, #view .prow, #view table').count();
+    note(`Odds ${sec}: ${n} items`);
+    if (!n) bad(`Odds ${sec} shows nothing but a message`);
+  }
   // + Track from Odds tab prefill
   await tap('#tabs [data-tab="odds"]', 'odds'); await tap('[data-osec="+EV"]', '+EV'); await tap('[data-minev="0"]', '0');
   if (await tap('.evc [data-log]', 'track')) {

@@ -690,6 +690,7 @@ function viewOdds() {
   const hasNfl = (D.games || []).some((g) => g.league === 'NFL' && g.state === 'pre') && (S.league === 'ALL' || S.league === 'NFL');
   let h = seg('osec', [['+EV', '+EV bets'], ['Arbs', 'Arbitrage'], ['Screen', 'Odds screen'], ['Pickem', "Pick'em"], ...(hasNfl ? [['Teasers', 'NFL teasers']] : [])], oddsSec);
   if (oddsSec === 'Teasers') return h + viewTeasers();
+  h += `<div class="small" style="margin:2px 2px 8px">${{ '+EV': '<b>+EV bets:</b> bets where one sportsbook pays more than the fair price (the average of all books with the cut removed). These are the straight bets worth making.', Arbs: '<b>Arbitrage:</b> two books disagree so much that betting both sides locks in a profit. Rare, and they close within minutes.', Screen: '<b>Odds screen:</b> every game\'s moneyline, spread and total side by side, with the fair price, so you can grab the best number.', Pickem: '<b>Pick\'em:</b> PrizePicks lines rated against the sportsbooks.' }[oddsSec] || ''}</div>`;
   const at = Object.entries(O.at || {}).filter(([lg]) => S.league === 'ALL' || lg === S.league).map(([, v]) => v).sort().pop();
   const pAt = Object.entries(O.propsAt || {}).filter(([lg]) => S.league === 'ALL' || lg === S.league).map(([, v]) => v).filter(Boolean).sort().pop();
   const plan = O.plan?.perDay >= 2 ? `about every ${Math.round(O.plan.interval / 60000)} minutes` : 'once a day (free plan)';
@@ -699,20 +700,53 @@ function viewOdds() {
   }
   if (oddsSec === '+EV') {
     const list = (O.evs || []).filter(inLeague).filter(kindOk).filter(notStarted).filter((x) => mine.has(x.book) && x.ev * 100 >= minEv);
-    h += list.slice(0, 80).map(evCard).join('') || `<div class="empty">No +EV bets at ${minEv}%+ on your books right now.</div>`;
+    if (list.length) h += list.slice(0, 80).map(evCard).join('');
+    else {
+      const near = (O.evs || []).filter(inLeague).filter(kindOk).filter(notStarted).filter((x) => mine.has(x.book) && x.ev > 0).sort((a, b) => b.ev - a.ev);
+      h += `<div class="empty">No +EV bets at ${minEv}%+ on your books right now.</div>`;
+      h += near.length ? `<h3>Closest ones (under ${minEv}%)</h3>` + near.slice(0, 10).map(evCard).join('') : oddsFallback();
+    }
     h += `<div class="note">How this works: the fair price comes from Pinnacle (the sharpest book) with its cut removed, or from the average of all books when Pinnacle has no price. A bet is +EV when a sportsbook pays more than that fair price. Stake is quarter-Kelly, the size pros use.</div>`;
   } else if (oddsSec === 'Arbs') {
     const list = (O.arbs || []).filter(inLeague).filter(kindOk).filter(notStarted).filter((a) => mine.has(a.a.book) && mine.has(a.b.book) && (!a.c || mine.has(a.c.book)));
-    h += list.map(arbCard).join('') || '<div class="empty">No arbitrage between your books right now. They are rare and close within minutes.</div>';
+    h += list.map(arbCard).join('') || '<div class="empty">No arbitrage between your books right now. They are rare and close within minutes.</div>' + oddsFallback();
   } else if (oddsSec === 'Screen') {
     h += `<div class="small" style="margin:2px 2px 10px">${freshness(at)}. DraftKings lines on game pages update live.</div>`;
     const seen = new Set();
     const gms = (D.odds?.screen || []).filter(inLeague).filter(notStarted).filter((m) => !seen.has(m.game) && seen.add(m.game)).sort((a, b) => new Date(a.start) - new Date(b.start));
-    h += gms.map((m) => screenFor(m.gameId, m.game, m.league)).join('') || '<div class="empty">No odds screen yet today. It fills in after the daily price pull (about 10 AM Pacific).</div>';
+    h += gms.map((m) => screenFor(m.gameId, m.game, m.league)).join('') || dkScreen();
   } else {
     const pp = starters((D.props || []).filter(inLeague).filter((p) => p.pp && !p.live));
     h += `<div class="small" style="margin:2px 2px 10px">PrizePicks lines priced against the sportsbooks (DraftKings plus FanDuel, BetMGM, Caesars, Pinnacle and more when available). A pick needs more than ${S.breakeven}% to beat the payout. Tap More or Less to add to your slip.</div>`;
     h += rows(byEdge(pp).slice(0, 60), { showGame: true }) || '<div class="empty">No PrizePicks lines pulled yet today.</div>';
+  }
+  return h;
+}
+
+// Odds page with nothing from the other books: show the app's top picks instead of a blank page.
+function oddsFallback() {
+  const best = byEdge(starters((D.props || []).filter(inLeague).filter((p) => !p.live))).filter((p) => edgeOf(p).edge > 0);
+  if (!best.length) return `<button class="card rowlink" data-goto="best"><b>Nothing to compare right now</b><span class="small">See Best Bets ›</span></button>`;
+  return `<h3>Today's top picks instead</h3><div class="small" style="margin:0 2px 8px">From Best Bets, rated against DraftKings' price with its cut removed.</div>` + rows(best.slice(0, 8), { showGame: true }) + `<button class="card rowlink" data-goto="best"><b>All Best Bets</b><span class="small">Every pick, ranked ›</span></button>`;
+}
+// Odds screen from DraftKings' own lines (free, updates every 5 minutes) when the other books weren't pulled today.
+function dkScreen() {
+  const gs = (D.games || []).filter(inLeague).filter((g) => g.state === 'pre' && g.lines && (g.lines.homeML != null || g.lines.total != null)).sort((a, b) => new Date(a.start) - new Date(b.start)).slice(0, 40);
+  if (!gs.length) return '<div class="empty">No game lines posted yet. They show here as soon as DraftKings posts them.</div>' + oddsFallback();
+  const fair = (arr) => (arr.every((x) => x != null) ? devigN(arr) : null);
+  const cell = (pr, f) => `<td class="num">${pr == null ? '–' : odds(pr)}${f != null ? `<div class="small">${pct(f)}</div>` : ''}</td>`;
+  let h = '<div class="note">The other sportsbooks are pulled once a day when the free plan\'s credits allow, and today\'s pull hasn\'t happened, so this shows DraftKings\' live lines. The % under each price is the fair chance with DraftKings\' cut removed.</div>';
+  for (const g of gs) {
+    const L = g.lines, A = g.away.abbr, H = g.home.abbr;
+    const three = L.drawML != null;
+    const mlF = fair(three ? [L.awayML, L.homeML, L.drawML] : [L.awayML, L.homeML]);
+    const spF = fair([L.awaySpreadOdds, L.homeSpreadOdds]);
+    const toF = fair([L.overOdds, L.underOdds]);
+    const sp = L.spread != null ? Number(L.spread) : null;
+    h += `<div class="card screen"><div class="small" style="margin-bottom:6px"><a href="#game/${encodeURIComponent(g.id)}">${esc(A)} @ ${esc(H)}</a> · ${esc(LEAGUE_NAME[g.league] || g.league)} · ${when(g)}</div><div class="scroller"><table>
+      <tr><th>DraftKings</th><th class="num">${esc(A)} ML</th><th class="num">${esc(H)} ML</th>${three ? '<th class="num">Draw</th>' : ''}${sp != null ? `<th class="num">${esc(A)} ${-sp > 0 ? '+' : ''}${-sp}</th><th class="num">${esc(H)} ${sp > 0 ? '+' : ''}${sp}</th>` : ''}${L.total != null ? `<th class="num">O ${L.total}</th><th class="num">U ${L.total}</th>` : ''}</tr>
+      <tr><td>${bookChip('draftkings')}</td>${cell(L.awayML, mlF?.[0])}${cell(L.homeML, mlF?.[1])}${three ? cell(L.drawML, mlF?.[2]) : ''}${sp != null ? cell(L.awaySpreadOdds, spF?.[0]) + cell(L.homeSpreadOdds, spF?.[1]) : ''}${L.total != null ? cell(L.overOdds, toF?.[0]) + cell(L.underOdds, toF?.[1]) : ''}</tr>
+    </table></div></div>`;
   }
   return h;
 }
