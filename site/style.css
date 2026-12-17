@@ -434,3 +434,4 @@ body.light .warncard { background: #fff7e6; }
 .tbar i { display: block; height: 100%; border-radius: 4px; background: var(--amber); transition: width .6s cubic-bezier(.2,.9,.3,1); }
 .tbar i.ok { background: var(--green); box-shadow: 0 0 10px var(--green); } .tbar i.bad { background: var(--red); }
 .tbar b { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; border-radius: 1px; }
+html, body { overflow-x: clip; }
