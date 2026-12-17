@@ -390,3 +390,47 @@ body.light .warncard { background: #fff7e6; }
   .confetti-box, #ptr { display: none !important; }
 }
 #view { overflow-x: clip; }
+
+/* ---------- Fun extras ---------- */
+@keyframes flicker { 0%, 100% { transform: scale(1) rotate(-2deg); filter: brightness(1); } 50% { transform: scale(1.06) rotate(2deg); filter: brightness(1.25); } }
+@keyframes topGlow { 0%, 100% { box-shadow: 0 0 0 1.5px rgba(255,194,75,.7), 0 0 18px rgba(255,194,75,.25); } 50% { box-shadow: 0 0 0 2px rgba(255,194,75,1), 0 0 30px rgba(255,194,75,.5); } }
+@keyframes lockWiggle { 0%, 88%, 100% { transform: rotate(0); } 92% { transform: rotate(-12deg); } 96% { transform: rotate(12deg); } }
+.tag.flame { background: linear-gradient(90deg, rgba(255,120,40,.25), rgba(255,194,75,.25)); color: #ffb04b; font-weight: 800; display: inline-block; animation: flicker 1.2s ease-in-out infinite; }
+
+/* team colors */
+.ev.tc { position: relative; overflow: hidden; }
+.ev.tc::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--ca, transparent), var(--ch, transparent)); }
+.tm img { filter: drop-shadow(0 0 7px var(--c, transparent)); }
+
+/* top pick */
+.ev.topg { animation: topGlow 2.2s ease-in-out infinite; border-color: transparent; }
+.topflag { display: inline-block; font-size: 11px; font-weight: 800; color: #1a1200; background: var(--amber); border-radius: 6px; padding: 2px 8px; margin: 2px 0 6px; }
+.prow.toprow { animation: topGlow 2.2s ease-in-out infinite; border-color: transparent; }
+
+/* Lock of the Day flip card */
+.lock { perspective: 1000px; margin: 6px 0 14px; cursor: pointer; }
+.lockin { position: relative; min-height: 124px; transition: transform .8s cubic-bezier(.3,1.4,.5,1); transform-style: preserve-3d; }
+.lock.flipped .lockin { transform: rotateY(180deg); }
+.lockface { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 16px; padding: 14px; display: flex; align-items: center; gap: 12px; }
+.lockface.front { flex-direction: column; justify-content: center; gap: 2px; background: linear-gradient(135deg, #1d1606, #0b0b0b 55%, #06140d); border: 2px solid var(--amber); box-shadow: 0 0 24px rgba(255,194,75,.3); }
+.lockface.front b { font-size: 18px; letter-spacing: .12em; color: var(--amber); }
+.lockicon { font-size: 34px; animation: lockWiggle 2.6s ease-in-out infinite; }
+.lockface.back { transform: rotateY(180deg); background: linear-gradient(135deg, #06140d, #0b0b0b 60%); border: 2px solid var(--accent); box-shadow: 0 0 24px rgba(34,216,143,.3); }
+.lockpick { font-weight: 800; font-size: 16px; margin: 2px 0; }
+
+/* streak + badges + friends */
+.streak.hot { border-color: rgba(255,150,60,.7); box-shadow: 0 0 22px rgba(255,140,40,.25); }
+.streak.hot .big { animation: flicker 1.4s ease-in-out infinite; display: inline-block; }
+.badges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.badge { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; text-align: center; display: flex; flex-direction: column; gap: 2px; opacity: .45; }
+.badge.got { opacity: 1; border-color: rgba(255,194,75,.6); box-shadow: 0 0 14px rgba(255,194,75,.15); }
+.badge .bic { font-size: 26px; }
+.badge b { font-size: 12px; } .badge small { font-size: 10px; color: var(--dim); }
+.meRow td { color: var(--accent); font-weight: 700; }
+
+/* live tracker */
+.track { margin-top: 6px; }
+.tbar { position: relative; height: 8px; border-radius: 4px; background: #2a2e37; overflow: visible; margin-bottom: 3px; }
+.tbar i { display: block; height: 100%; border-radius: 4px; background: var(--amber); transition: width .6s cubic-bezier(.2,.9,.3,1); }
+.tbar i.ok { background: var(--green); box-shadow: 0 0 10px var(--green); } .tbar i.bad { background: var(--red); }
+.tbar b { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; border-radius: 1px; }

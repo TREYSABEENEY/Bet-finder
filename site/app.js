@@ -296,7 +296,7 @@ function propCard(p) {
     ${splitsBlock(p)}
     <div class="tags">${propTags(p, e)}</div>
     <div class="row" style="margin-top:10px;justify-content:flex-end;flex-wrap:wrap">
-      <button class="mini" data-sharepick="${esc(pid(p))}">Share</button>
+      <button class="mini" data-sharepick="${esc(pid(p))}">📸 Share</button>
       <button class="mini" data-ppline="${esc(pid(p))}">PrizePicks line different?</button>
       <button class="mini" data-pick="${esc(pid(p))}" data-side="${side}">${inSlip ? '✓ In slip' : '+ Slip'}</button>
       <button class="mini" data-log='${esc(JSON.stringify({ league: p.league, kind: p.statLabel, desc: `${p.player} ${side === 'Over' ? 'More' : 'Less'} ${e ? e.line : p.dk.line} ${p.statLabel}`, edge: e ? +(e.edge * 100).toFixed(1) : '', ref: JSON.stringify({ t: 'P', k: `${p.league}|${p.athleteId}|${p.stat}`, stat: p.stat, side, line: e ? e.line : p.dk.line, prob: +(probFor(p, side) ?? 0).toFixed(3) || null, start: gameById(p.gameId)?.start || null }) }))}'>+ My Bets</button>
@@ -428,7 +428,7 @@ function viewSlip(all) {
   h += `<div class="card">${picks.map(({ p, side }) => { const pr = probFor(p, side); return `<div class="sliprow">${headshot(p, 'hs sm')}<div style="flex:1;min-width:0"><b>${esc(p.player)}</b><div class="small">${side === 'Over' ? 'More' : 'Less'} ${lineOf(p)} ${esc(p.statLabel)} · <span class="${pr >= S.breakeven / 100 ? 'green' : 'red'}">${pct(pr)}</span></div></div><button class="mini" data-pick="${esc(pid(p))}" data-side="${side}">✕</button></div>`; }).join('')}
     ${rows ? `<table style="margin-top:8px"><tr><th>Entry</th><th class="num">Chance to cash</th><th class="num">Expected return</th></tr>${rows}</table>
     <div class="small" style="margin-top:6px">Expected return above 0% means the entry is worth playing over the long run. Assumes picks are independent; correlated pairs do a bit better.</div>` : '<div class="small">PrizePicks entries need 2 to 6 picks.</div>'}
-    <div style="text-align:right;margin-top:8px"><button class="mini" id="clearSlip">Clear slip</button></div></div>`;
+    <div style="display:flex;justify-content:space-between;margin-top:8px"><button class="mini" id="shareSlip">📸 Share slip</button><button class="mini" id="clearSlip">Clear slip</button></div></div>`;
   return h;
 }
 
@@ -506,13 +506,14 @@ function propRow(p, { showGame = false, statFirst = false, why = false } = {}) {
   const open = openProps.has(id);
   const g = showGame ? gameById(p.gameId) : null;
   const l10 = p.hits?.last10?.length ? p.hits.last10.filter((v) => v > lineOf(p)).length + '/' + p.hits.last10.length : '–';
-  return `<div class="prow ${open ? 'open' : ''}" data-open="${esc(id)}">
+  return `<div class="prow ${open ? 'open' : ''} ${id === topPickId() ? 'toprow' : ''}" data-open="${esc(id)}">
     ${statFirst ? '' : headshot(p)}
     <div class="pmain">
       <div class="pname">${statFirst ? `${esc(p.statLabel)} ${e ? e.line : p.dk.line}` : esc(p.player)}${p.injury ? ' <span class="red">⚠</span>' : ''}</div>
       <div class="small">${statFirst ? (p.dk.over == null ? (p.alt ? `${esc(p.alt.book)} O ${odds(p.alt.over)} / U ${odds(p.alt.under)}` : 'No price in the free feed') : p.dk.snapLine != null ? `DK at ${p.dk.snapLine}: O ${odds(p.dk.over)} / U ${odds(p.dk.under)} (now ${p.dk.line})` : `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}`) : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
-      <div class="small">${e && !p.stale ? `<span class="tag ${e.edge > 0 ? 'good' : 'warn'}" style="font-size:10px">${e.edge > 0 ? 'Pick' : 'Lean'} ${e.side === 'Over' ? 'MORE' : 'LESS'} ${pct(e.prob)}</span> ` : ''}${edgeBadge(e, p)}${isStrong(p) ? ' <span class="tag good strong" style="font-size:10px">STRONG</span>' : ''}${p.alt ? ` <span class="tag info" style="font-size:10px">${esc(p.alt.books.map((b) => b.book).join(' + '))} price</span>` : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
+      <div class="small">${e && !p.stale ? `<span class="tag ${e.edge > 0 ? 'good' : 'warn'}" style="font-size:10px">${e.edge > 0 ? 'Pick' : 'Lean'} ${e.side === 'Over' ? 'MORE' : 'LESS'} ${pct(e.prob)}</span> ` : ''}${edgeBadge(e, p)}${isStrong(p) ? ' <span class="tag good strong" style="font-size:10px">STRONG</span>' : ''}${flameTag(p)}${p.alt ? ` <span class="tag info" style="font-size:10px">${esc(p.alt.books.map((b) => b.book).join(' + '))} price</span>` : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
       ${why && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}
+      ${trackerHtml(p)}
     </div>
     <div class="obtns">${pickBtn(p, 'Over', e)}${pickBtn(p, 'Under', e)}</div>
     ${statFirst ? '' : starBtn(p)}
@@ -798,6 +799,7 @@ async function refreshLiveGame(g, { props = true } = {}) {
       }
       if (g.lineups) g.lineups.confirmed = !!(g.lineups.home && g.lineups.away);
     }
+    readBox(g, j.boxscore);
     g.liveAt = Date.now(); // only counts as fresh when ESPN actually answered
   } catch { await refreshScoreboard(g.league, [g]); /* summary refused: at least keep the score current */ }
   // Player props (not for soccer: DraftKings only has one-sided soccer player prices)
@@ -865,7 +867,7 @@ function gameCard(g) {
   const spreadFor = (t) => sp == null ? '–' : sp === 0 ? 'PK' : t.abbr === favAbbr ? `-${sp}` : `+${sp}`;
   const LC = g.state === 'pre' ? leanColors(g) : {};
   const cell = (v, k) => `<div class="ob static ${LC[k] || ''}" data-k="${esc(g.id)}|${k}"><b>${v}</b></div>`;
-  const team = (t, side) => `<div class="tm">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}<div class="tmn"><b>${esc(t.name)}</b><small>${esc(t.record || '')}</small></div>${live ? `<span class="score">${t.score ?? ''}</span>` : ''}</div>
+  const team = (t, side) => `<div class="tm" style="${teamVar(t)}">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}<div class="tmn"><b>${esc(t.name)}</b><small>${esc(t.record || '')}</small></div>${live ? `<span class="score">${t.score ?? ''}</span>` : ''}</div>
       ${cell(spreadFor(t), `Spread|${side}`)}${cell(L.total != null ? (side === 'away' ? 'O ' : 'U ') + L.total : '–', `Total|${side === 'away' ? 'over' : 'under'}`)}${cell(odds(side === 'away' ? L.awayML : L.homeML), `Winner|${side}`)}`;
   if (SOCCER.has(g.league)) {
     const tot = (side) => L.total != null ? `${side === 'away' ? 'O' : 'U'} ${L.total}` : '–';
@@ -884,7 +886,9 @@ function gameCard(g) {
       <span class="evtags">${tired.length ? `<span class="tag warn">${esc(tired.join(', '))} short rest</span>` : ''}<span class="tag vio">New sport</span></span></div>
   </a>`;
   }
-  return `<a class="ev ${live ? 'livecard' : ''}" href="#game/${encodeURIComponent(g.id)}">
+  const top = topPick(); const hasTop = top && top.gameId === g.id && g.state === 'pre';
+  return `<a class="ev tc ${live ? 'livecard' : ''} ${hasTop ? 'topg' : ''}" style="${stripeVar(g)}" href="#game/${encodeURIComponent(g.id)}">
+    ${hasTop ? '<span class="topflag">🔥 Top pick in this game</span>' : ''}
     <div class="evhead"><span class="lgb">${esc(g.league)}</span>${live ? `<span class="livepill"><span class="dot"></span>LIVE</span> <span>${esc(g.statusText || '')}</span>` : `<span>${when(g)}</span>`}
       <span class="evmore">${props.filter(available).length ? 'Props' : 'Game'} ›</span></div>
     <div class="evgrid"><div></div><div class="colh">Spread</div><div class="colh">Total</div><div class="colh">Money</div>
@@ -921,7 +925,7 @@ function viewGames() {
   const all = (D.games || []).filter(inLeague);
   const live = all.filter((g) => g.state === 'in').sort((a, b) => new Date(a.start) - new Date(b.start));
   const upcoming = all.filter((g) => g.state === 'pre').sort((a, b) => new Date(a.start) - new Date(b.start));
-  let h = homeLinks();
+  let h = homeLinks() + lockCard();
   if (all.some((g) => g.state === 'pre' && g.lines)) h += `<div class="legend small"><span><i style="background:var(--green)"></i>★ Strong favorite</span><span><i style="background:var(--violet)"></i>◆ Lean</span><span><i style="background:var(--amber)"></i>● Slight lean</span><span>Tap a game for why</span></div>`;
   const favProps = byEdge((D.props || []).filter(inLeague).filter((p) => isFav(p) && available(p)));
   if (favProps.length) {
@@ -1370,7 +1374,7 @@ function viewLog() {
     <div class="card"><div class="small">Record</div><div class="big">${wins}-${settled.length - wins}</div></div>
     <div class="card"><div class="small">ROI</div><div class="big">${staked ? ((pl / staked) * 100).toFixed(1) + '%' : '–'}</div></div>
     <div class="card"><div class="small">1 unit (1% of $${S.bankroll})</div><div class="big">$${unit.toFixed(2)}</div></div>
-  </div>` + appRecord() + gameRecordCard() + learnCard() + (() => {
+  </div>` + streakCard() + badgesCard() + friendsCard() + appRecord() + gameRecordCard() + learnCard() + (() => {
     const cl = list.map(clvOf).filter((c) => c && c.v != null);
     if (!cl.length) return '';
     const beat = cl.filter((c) => c.v > 0.001).length, avg = cl.reduce((a, c) => a + c.v, 0) / cl.length;
@@ -1445,7 +1449,249 @@ function renderView() {
     inp.addEventListener('input', () => { playerQuery = inp.value; const pos = inp.selectionStart; render(); const n = $('#playerSearch'); n.focus(); n.setSelectionRange(pos, pos); });
   }
 }
-window.addEventListener('hashchange', () => { if (route().game) gameSection = 'players'; animNext = true; render(); scrollTo(0, 0); liveTick(); });
+function takeFriendLink() {
+  const m = location.hash.match(/^#friend=(.+)$/); if (!m) return false;
+  try {
+    const f = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
+    if (f && f.n && f.id && f.id !== myId()) { const F = friends(); F[f.id] = f; saveFriends(F); setTimeout(() => { confetti(40); alertSoft(`🤝 Added ${f.n} to your leaderboard`); }, 300); }
+  } catch { alertSoft('That friend link didn\'t work'); }
+  history.replaceState(null, '', location.pathname); S.tab = 'log'; saveSettings(); return true;
+}
+window.addEventListener('hashchange', () => { if (takeFriendLink()) { render(); return; } if (route().game) gameSection = 'players'; animNext = true; render(); scrollTo(0, 0); liveTick(); });
+
+// ---------- Fun extras: streaks, top pick, Lock of the Day, badges, share cards, live tracker, friends ----------
+const dayStr = () => new Date().toLocaleDateString('en-CA');
+// Hot streak: games in a row (newest first) over or under today's line.
+function streakOf(p) {
+  const v = p.hits?.last10; if (!v?.length) return null;
+  const line = lineOf(p); const side = v[0] > line ? 'Over' : v[0] < line ? 'Under' : null; if (!side) return null;
+  let n = 0; for (const x of v) { if (side === 'Over' ? x > line : x < line) n++; else break; }
+  return { n, side };
+}
+function flameTag(p) {
+  const st = streakOf(p); if (!st || st.n < 4) return '';
+  return ` <span class="tag flame" style="font-size:10px">🔥 ${st.n} straight ${st.side === 'Over' ? 'over' : 'under'}</span>`;
+}
+// Team colors: a stripe across the top of the card and a glow on each logo. Too-dark colors fall back to the alternate.
+function teamHex(t) {
+  const lum = (h) => { if (!/^[0-9a-f]{6}$/i.test(h || '')) return -1; const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  for (const c of [t?.color, t?.altColor]) if (lum(c) > 45) return '#' + c;
+  return null;
+}
+const teamVar = (t) => { const c = teamHex(t); return c ? `--c:${c}` : ''; };
+const stripeVar = (g) => { const a = teamHex(g.away), h = teamHex(g.home); return a || h ? `--ca:${a || h};--ch:${h || a}` : ''; };
+// The day's top pick (same as the first Best Bets pick): glows on its game card and in lists.
+let topCache = null;
+function topPick() {
+  if (!D) return null;
+  if (topCache?.d === D && topCache.l === S.league && topCache.n === slip.length) return topCache.p;
+  const p = byEdge(starters((D.props || []).filter(inLeague).filter((q) => !q.live && !COLLEGE.has(q.league)))).find((q) => edgeOf(q).edge > 0) || null;
+  topCache = { d: D, l: S.league, n: slip.length, p };
+  return p;
+}
+const topPickId = () => { const p = topPick(); return p ? pid(p) : null; };
+// Lock of the Day: the top pick, hidden until you tap to flip it.
+function lockCard() {
+  const p = topPick(); if (!p) return '';
+  const e = edgeOf(p); const k = `${dayStr()}|${pid(p)}`;
+  const open = localStorage.getItem('bf.lock') === k;
+  const g = gameById(p.gameId); const st = streakOf(p);
+  return `<div class="lock ${open ? 'flipped' : ''}" data-lock="${esc(k)}"><div class="lockin">
+    <div class="lockface front"><div class="lockicon">🔒</div><b>LOCK OF THE DAY</b><span class="small">Tap to reveal</span></div>
+    <div class="lockface back">${headshot(p)}<div style="flex:1;min-width:0"><div class="small">🔒 LOCK OF THE DAY${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)} · ${when(g)}` : ''}</div>
+      <div class="lockpick">${esc(p.player)} <span class="${e.side === 'Over' ? 'green' : 'red'}">${e.side === 'Over' ? '▲ MORE' : '▼ LESS'} ${e.line}</span> ${esc(p.statLabel)}</div>
+      <div class="small"><b class="green">${pct(e.prob)}</b> chance · +${(e.edge * 100).toFixed(1)}% edge${st && st.n >= 3 && st.side === e.side ? ` · 🔥 ${st.n} straight` : ''}${isStrong(p) ? ' · STRONG' : ''}</div></div>
+      <button class="mini" data-pick="${esc(pid(p))}" data-side="${e.side}">${slipSide(pid(p)) ? '✓ In slip' : '+ Slip'}</button></div>
+  </div></div>`;
+}
+function revealLock(el) {
+  if (el.classList.contains('flipped')) { const p = topPick(); if (p) { openProps.add(pid(p)); location.hash = `#game/${encodeURIComponent(p.gameId)}`; } return; }
+  localStorage.setItem('bf.lock', el.dataset.lock);
+  el.classList.add('flipped'); buzz([15, 50, 25]);
+  setTimeout(() => confetti(50), 350);
+}
+// Your win streak from My Bets (pushes don't break it).
+function myStreak() {
+  const done = bets.filter((b) => b.result === 'win' || b.result === 'loss').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  if (!done.length) return null;
+  const r = done[0].result; let n = 0; for (const b of done) { if (b.result === r) n++; else break; }
+  let best = 0, run = 0; for (const b of [...done].reverse()) { run = b.result === 'win' ? run + 1 : 0; best = Math.max(best, run); }
+  return { r, n, best };
+}
+function streakCard() {
+  const st = myStreak(); if (!st) return '';
+  const hot = st.r === 'win' && st.n >= 2;
+  return `<div class="card streak ${hot ? 'hot' : ''}"><div class="between"><div><div class="small">Your streak</div><div class="big ${st.r === 'win' ? 'green' : 'red'}">${hot ? '🔥 ' : ''}${st.r === 'win' ? 'W' : 'L'}${st.n}</div></div><div style="text-align:right"><div class="small">Best win streak</div><div class="big">${st.best}</div></div></div></div>`;
+}
+// Badges from your logged bets.
+const BADGES = [
+  ['first', '✅', 'First W', 'Win a logged bet'],
+  ['heater', '🔥', 'Heater', '3 wins in a row'],
+  ['five', '🏆', '5 straight wins', '5 wins in a row'],
+  ['upset', '🐶', 'Called the upset', 'Win a bet at +150 or longer'],
+  ['long', '🚀', 'Long shot', 'Win a bet at +300 or longer'],
+  ['grind', '📒', 'Grinder', 'Log 10 bets'],
+  ['regular', '🗓️', 'Regular', 'Log 50 bets'],
+  ['green', '💵', 'In the green', 'Be up money after 10+ settled bets'],
+  ['sharp', '🎯', 'Sharp', 'Win 5 bets logged with a +3% edge'],
+];
+function earnedBadges() {
+  const done = bets.filter((b) => b.result === 'win' || b.result === 'loss');
+  const wins = done.filter((b) => b.result === 'win');
+  const mult = (b) => (Number(b.toWin) || 0) / (Number(b.stake) || 1);
+  const st = myStreak();
+  const has = {
+    first: wins.length >= 1, heater: (st?.best || 0) >= 3, five: (st?.best || 0) >= 5,
+    upset: wins.some((b) => mult(b) >= 2.5), long: wins.some((b) => mult(b) >= 4),
+    grind: bets.length >= 10, regular: bets.length >= 50,
+    green: done.length >= 10 && done.reduce((t, b) => t + profit(b), 0) > 0,
+    sharp: wins.filter((b) => Number(b.edge) >= 3).length >= 5,
+  };
+  return new Set(BADGES.map(([k]) => k).filter((k) => has[k]));
+}
+function badgesCard() {
+  const got = earnedBadges();
+  return `<h3>Badges (${got.size}/${BADGES.length})</h3><div class="badges">${BADGES.map(([k, ic, name, how]) => `<div class="badge ${got.has(k) ? 'got' : ''}"><span class="bic">${got.has(k) ? ic : '🔒'}</span><b>${esc(name)}</b><small>${esc(how)}</small></div>`).join('')}</div>`;
+}
+function checkBadges() {
+  const got = earnedBadges(); const seen = new Set(JSON.parse(localStorage.getItem('bf.badges') || '[]'));
+  const fresh = [...got].filter((k) => !seen.has(k));
+  if (!fresh.length) return;
+  localStorage.setItem('bf.badges', JSON.stringify([...got]));
+  const b = BADGES.find(([k]) => k === fresh[0]);
+  setTimeout(() => { confetti(); buzz([20, 60, 20]); alertSoft(`🏅 Badge unlocked: ${b[2]}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}`); }, 300);
+}
+// Friends leaderboard: no accounts. You send a link with your record; opening a friend's link adds them.
+const myId = () => { if (!S.uid) { S.uid = Math.random().toString(36).slice(2, 10); saveSettings(); } return S.uid; };
+const friends = () => JSON.parse(localStorage.getItem('bf.friends') || '{}');
+const saveFriends = (F) => localStorage.setItem('bf.friends', JSON.stringify(F));
+function myRecord() {
+  const wk = Date.now() - 7 * 86400e3;
+  const done = bets.filter((b) => b.result === 'win' || b.result === 'loss');
+  const week = done.filter((b) => new Date(b.date) >= wk);
+  const st = myStreak();
+  return { id: myId(), n: S.name || 'Me', w: week.filter((b) => b.result === 'win').length, l: week.filter((b) => b.result === 'loss').length,
+    tw: done.filter((b) => b.result === 'win').length, tl: done.filter((b) => b.result === 'loss').length,
+    pl: Math.round(week.reduce((t, b) => t + profit(b), 0)), s: st ? `${st.r === 'win' ? 'W' : 'L'}${st.n}` : '', at: Date.now() };
+}
+function friendsCard() {
+  const me = myRecord();
+  const F = Object.values(friends()).map((f) => ({ ...f, stale: Date.now() - f.at > 7 * 86400e3 }));
+  const all = [{ ...me, me: true }, ...F].sort((a, b) => (b.w - b.l) - (a.w - a.l) || b.w - a.w);
+  const medal = ['🥇', '🥈', '🥉'];
+  return `<h3>Friends leaderboard (this week)</h3><div class="card">
+    <table><tr><th></th><th>Name</th><th class="num">W-L</th><th class="num">Streak</th><th></th></tr>${all.map((r, i) => `<tr class="${r.me ? 'meRow' : ''}"><td>${medal[i] || i + 1}</td><td>${esc(r.n)}${r.me ? ' <span class="small">(you)</span>' : ''}<div class="small">${r.me ? 'now' : `sent ${ago(new Date(r.at).toISOString())}`}${r.stale ? ' · old' : ''}</div></td><td class="num">${r.w}-${r.l}</td><td class="num">${r.s && r.s[0] === 'W' && +r.s.slice(1) >= 2 ? '🔥' : ''}${esc(r.s || '–')}</td><td>${r.me ? '' : `<button class="mini" data-unfriend="${esc(r.id)}" aria-label="Remove">✕</button>`}</td></tr>`).join('')}</table>
+    <div class="row" style="margin-top:10px;gap:8px"><input id="myName" placeholder="Your name" value="${esc(S.name || '')}" maxlength="20" style="flex:1"><button class="primary" id="shareRecord">Send my record</button></div>
+    <div class="small" style="margin-top:6px">Records come from bets logged in My Bets. Text your link to friends; when they open it you show up on their board, and they send theirs back. Send it again any time to update your spot. No accounts, nothing stored online.</div></div>`;
+}
+function shareRecord() {
+  if (!S.name) { alertSoft('Add your name first'); $('#myName')?.focus(); return; }
+  const code = encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(myRecord())))));
+  const url = `${location.origin}${location.pathname}#friend=${code}`;
+  const r = myRecord(); const text = `${r.n} is ${r.w}-${r.l} this week on Bet Finder. Tap to add me to your leaderboard:`;
+  if (navigator.share) navigator.share({ title: 'Bet Finder leaderboard', text, url }).catch(() => {}); else navigator.clipboard?.writeText(`${text} ${url}`).then(() => alertSoft('Link copied'));
+}
+// Live tracker: the player's stat so far from ESPN's box score, against the line.
+const LIVE_COLS = {
+  pts: [['points']], reb: [['rebounds', 'totalRebounds']], ast: [['assists']],
+  pra: [['points'], ['rebounds', 'totalRebounds'], ['assists']], pr: [['points'], ['rebounds', 'totalRebounds']],
+  pa: [['points'], ['assists']], ra: [['rebounds', 'totalRebounds'], ['assists']],
+  threes: [['threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'threePointFieldGoalsMade']],
+  stl: [['steals']], blk: [['blocks']], stocks: [['blocks'], ['steals']], tov: [['turnovers']],
+  pass_yds: [['passingYards']], pass_td: [['passingTouchdowns']], pass_att: [['completions/passingAttempts', 'passingAttempts']],
+  pass_cmp: [['completions/passingAttempts', 'completions']], ints: [['interceptions']],
+  rush_yds: [['rushingYards']], rush_att: [['rushingAttempts']], rec_yds: [['receivingYards']], rec: [['receptions']],
+  rush_rec_yds: [['rushingYards'], ['receivingYards']],
+  sog: [['shotsTotal', 'shots', 'shotsOnGoal']], saves: [['saves']], goals: [['goals']], hits: [['hits']], nhl_blk: [['blockedShots']],
+};
+function readBox(g, box) {
+  if (!box?.players) return;
+  const raw = {};
+  for (const team of box.players) for (const cat of team.statistics || []) {
+    const keys = cat.keys || cat.names || [];
+    for (const a of cat.athletes || []) {
+      const id = a.athlete?.id; if (!id || !a.stats?.length) continue;
+      const r = (raw[id] ||= {});
+      keys.forEach((k, i) => { if (r[k] == null) r[k] = a.stats[i]; });
+    }
+  }
+  const out = {};
+  for (const [id, r] of Object.entries(raw)) {
+    const row = {};
+    for (const [code, parts] of Object.entries(LIVE_COLS)) {
+      let sum = 0, ok = true;
+      for (const opts of parts) {
+        let v = null;
+        for (const n of opts) { if (r[n] == null) continue; let t = String(r[n]); if (n.includes('-') || n.includes('/')) t = t.split(/[-/]/)[n.startsWith('completions/') && opts[0] === n && code === 'pass_att' ? 1 : 0]; const x = parseFloat(t); if (Number.isFinite(x)) { v = x; break; } }
+        if (v == null) { ok = false; break; } sum += v;
+      }
+      if (ok) row[code] = sum;
+    }
+    out[id] = row;
+  }
+  if (Object.keys(out).length) g.box = out;
+}
+function trackerHtml(p) {
+  const g = gameById(p.gameId); if (!g || g.state !== 'in') return '';
+  const v = g.box?.[p.athleteId]?.[p.stat]; if (v == null) return '';
+  const line = lineOf(p); const e = edgeOf(p); const side = slipSide(pid(p)) && slipSide(pid(p)) !== 'auto' ? slipSide(pid(p)) : e?.side || 'Over';
+  const max = Math.max(line * 1.35, v, 1); const w = Math.min(100, (v / max) * 100), lx = (line / max) * 100;
+  const over = v > line;
+  const msg = over ? (side === 'Over' ? '<b class="green">✓ MORE hit</b>' : '<b class="red">✗ LESS busted</b>') : `${side === 'Over' ? `needs ${+(Math.floor(line) + 1 - v).toFixed(1)} more` : `${+(line - v).toFixed(1)} to spare`}`;
+  return `<div class="track"><div class="tbar"><i class="${over ? (side === 'Over' ? 'ok' : 'bad') : ''}" style="width:${w}%"></i><b style="left:${lx}%"></b></div><span class="small" data-k="trk|${esc(pid(p))}">Now <b>${v}</b> / ${line} · ${msg}</span></div>`;
+}
+// Share cards: draw the pick or slip on a canvas and share it as a picture.
+function cardCanvas(h) {
+  const c = document.createElement('canvas'); c.width = 1080; c.height = h; const x = c.getContext('2d');
+  const bg = x.createLinearGradient(0, 0, 1080, h); bg.addColorStop(0, '#05110b'); bg.addColorStop(1, '#000000'); x.fillStyle = bg; x.fillRect(0, 0, 1080, h);
+  const glow = x.createRadialGradient(900, 120, 10, 900, 120, 600); glow.addColorStop(0, 'rgba(34,216,143,.35)'); glow.addColorStop(1, 'rgba(34,216,143,0)'); x.fillStyle = glow; x.fillRect(0, 0, 1080, h);
+  x.fillStyle = '#22d88f'; x.fillRect(0, 0, 1080, 14);
+  x.font = '900 44px -apple-system, Segoe UI, Roboto, sans-serif'; x.fillStyle = '#22d88f'; x.fillText('BET FINDER', 70, 110);
+  x.font = '600 30px -apple-system, Segoe UI, Roboto, sans-serif'; x.fillStyle = '#9aa1ad'; x.fillText(new Date().toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' }), 70, 155);
+  return [c, x];
+}
+async function shareCanvas(c, name, text) {
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  const file = new File([blob], name, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file], text }).catch(() => {}); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); alertSoft('📸 Image saved');
+}
+function fitText(x, t, maxW, size, weight = 800) { let s0 = size; do { x.font = `${weight} ${s0}px -apple-system, Segoe UI, Roboto, sans-serif`; s0 -= 2; } while (x.measureText(t).width > maxW && s0 > 20); }
+function sharePickImage(id) {
+  const p = (D?.props || []).find((q) => pid(q) === id); const e = p && edgeOf(p); if (!p || !e) return false;
+  const [c, x] = cardCanvas(1350); const g = gameById(p.gameId); const st = streakOf(p);
+  x.fillStyle = '#fff'; fitText(x, p.player, 940, 92); x.fillText(p.player, 70, 330);
+  x.font = '600 38px -apple-system, Segoe UI, Roboto, sans-serif'; x.fillStyle = '#9aa1ad'; x.fillText(`${p.team || ''}${p.opp ? ' vs ' + p.opp : ''}${g ? ' · ' + when(g) : ''}`, 70, 390);
+  x.fillStyle = e.side === 'Over' ? '#22d88f' : '#ff6170'; fitText(x, `${e.side === 'Over' ? '▲ MORE' : '▼ LESS'} ${e.line} ${p.statLabel}`, 940, 76); x.fillText(`${e.side === 'Over' ? '▲ MORE' : '▼ LESS'} ${e.line} ${p.statLabel}`, 70, 520);
+  x.font = '900 210px -apple-system, Segoe UI, Roboto, sans-serif'; x.fillStyle = '#fff'; x.fillText(pct(e.prob), 60, 780);
+  x.font = '700 40px -apple-system, Segoe UI, Roboto, sans-serif'; x.fillStyle = '#9aa1ad'; x.fillText(`chance · ${e.edge >= 0 ? '+' : ''}${(e.edge * 100).toFixed(1)}% edge${st && st.n >= 3 ? ` · 🔥 ${st.n} straight ${st.side === 'Over' ? 'over' : 'under'}` : ''}`, 70, 850);
+  const vals = [...(p.hits?.last10 || [])].reverse(); const line = lineOf(p);
+  if (vals.length) {
+    const max = Math.max(...vals, line) || 1, bw = 940 / vals.length;
+    x.font = '700 30px -apple-system, Segoe UI, Roboto, sans-serif'; x.fillStyle = '#9aa1ad'; x.fillText(`Last ${vals.length} games (green = over ${line})`, 70, 950);
+    vals.forEach((v, i) => { const hgt = Math.max(8, (v / max) * 260); x.fillStyle = v > line ? '#22d88f' : '#ff6170'; x.fillRect(70 + i * bw + 6, 1250 - hgt, bw - 12, hgt); });
+    const ly = 1250 - (line / max) * 260; x.fillStyle = '#ffc24b'; x.fillRect(70, ly - 2, 940, 4);
+  }
+  shareCanvas(c, 'bet-finder-pick.png', `${p.player} ${e.side === 'Over' ? 'More' : 'Less'} ${e.line} ${p.statLabel} · ${location.origin}${location.pathname}`);
+  return true;
+}
+function shareSlipImage() {
+  const picks = slip.map((s0) => { const p = (D?.props || []).find((q) => pid(q) === slipId(s0)); if (!p) return null; const sd = s0.split('#')[1]; return { p, side: sd && sd !== 'auto' ? sd : edgeOf(p)?.side || 'Over' }; }).filter(Boolean);
+  if (!picks.length) return;
+  const [c, x] = cardCanvas(330 + picks.length * 170 + 200);
+  x.font = '900 64px -apple-system, Segoe UI, Roboto, sans-serif'; x.fillStyle = '#fff'; x.fillText(`My ${picks.length}-pick slip`, 70, 270);
+  picks.forEach(({ p, side }, i) => {
+    const y = 330 + i * 170; const pr = probFor(p, side);
+    x.fillStyle = 'rgba(255,255,255,.06)'; x.fillRect(60, y, 960, 150);
+    x.fillStyle = side === 'Over' ? '#22d88f' : '#ff6170'; x.fillRect(60, y, 10, 150);
+    x.fillStyle = '#fff'; fitText(x, p.player, 620, 48); x.fillText(p.player, 100, y + 62);
+    x.font = '700 36px -apple-system, Segoe UI, Roboto, sans-serif'; x.fillStyle = side === 'Over' ? '#22d88f' : '#ff6170'; x.fillText(`${side === 'Over' ? '▲ MORE' : '▼ LESS'} ${lineOf(p)} ${p.statLabel}`, 100, y + 118);
+    x.font = '900 64px -apple-system, Segoe UI, Roboto, sans-serif'; x.fillStyle = '#fff'; const t = pr != null ? pct(pr) : '–'; x.fillText(t, 1000 - x.measureText(t).width, y + 98);
+  });
+  const d = hitDist(picks.map((q) => probFor(q.p, q.side) ?? 0.5));
+  x.font = '700 40px -apple-system, Segoe UI, Roboto, sans-serif'; x.fillStyle = '#ffc24b'; x.fillText(`Chance all ${picks.length} hit: ${pct(d[picks.length], 1)}`, 70, 330 + picks.length * 170 + 90);
+  shareCanvas(c, 'bet-finder-slip.png', `My slip from Bet Finder · ${location.origin}${location.pathname}`);
+}
 
 // ---------- Motion: page entrances, line-move flashes, pops and celebrations ----------
 // Everything here turns off when the phone is set to reduce motion.
@@ -1478,6 +1724,7 @@ function afterRender() {
     el.insertAdjacentHTML('beforeend', `<i class="mv" aria-label="${b > a ? 'moved up' : 'moved down'}">${b > a ? '▲' : '▼'}</i>`);
   }
   celebrate();
+  if (S.tab === 'log' && !route().game) checkBadges();
 }
 // Sliding underline under the sport tabs.
 function moveInk() {
@@ -1550,22 +1797,27 @@ $('#slipSheet').addEventListener('click', (e) => {
   if (e.target === $('#slipSheet') || e.target.closest('#closeSlip')) { $('#slipSheet').close(); return; }
   const pk = e.target.closest('[data-pick]');
   if (pk) { toggleSlip(pk.dataset.pick, pk.dataset.side); render(); $('#slipBody').innerHTML = viewSlip(D?.props || []); if (!slip.length) $('#slipSheet').close(); return; }
+  if (e.target.closest('#shareSlip')) { shareSlipImage(); return; }
   if (e.target.closest('#clearSlip')) { slip = []; saveSlip(); render(); $('#slipSheet').close(); }
 });
 $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; animNext = true; buzz(8); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); S.tab = b.dataset.tab; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); });
 $('#leagueChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; animNext = true; buzz(8); S.league = b.dataset.lg; saveSettings(); render(); });
 $('#soccerChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; animNext = true; S.league = b.dataset.lg; saveSettings(); render(); });
+$('#view').addEventListener('change', (e) => { if (e.target.id === 'myName') { S.name = e.target.value.trim().slice(0, 20); saveSettings(); render(); } });
 $('#view').addEventListener('click', (e) => {
   if (e.target.closest('.seg button, [data-goto]')) animNext = true;
   const pk = e.target.closest('[data-pick]');
   if (pk) { e.preventDefault(); e.stopPropagation(); toggleSlip(pk.dataset.pick, pk.dataset.side); const added = slipSide(pk.dataset.pick) != null; justPicked = added ? [pk.dataset.pick, pk.dataset.side] : null; buzz(added ? [12, 40, 18] : 8); render(); return; }
   const fv = e.target.closest('[data-fav]');
   if (fv) { e.preventDefault(); e.stopPropagation(); const k = fv.dataset.fav; favs.has(k) ? favs.delete(k) : favs.add(k); saveFavs(); render(); return; }
+  const lk = e.target.closest('[data-lock]'); if (lk) { revealLock(lk); return; }
+  if (e.target.closest('#shareRecord')) { shareRecord(); return; }
+  const fr = e.target.closest('[data-unfriend]'); if (fr) { const F = friends(); delete F[fr.dataset.unfriend]; saveFriends(F); render(); return; }
   const qb = e.target.closest('[data-q]'); if (qb) { playerQuery = qb.dataset.q; render(); return; }
   const gr = e.target.closest('[data-gprow]'); if (gr) { gpOpen = gpOpen === gr.dataset.gprow ? null : gr.dataset.gprow; render(); return; }
   const gs = e.target.closest('[data-gsec]'); if (gs) { gameSection = gs.dataset.gsec; render(); return; }
   const go = e.target.closest('[data-goto]'); if (go) { const [tab, sub] = go.dataset.goto.split(':'); S.tab = tab; if (tab === 'odds' && sub) oddsSec = sub; if (tab === 'best' && sub) bestCat = sub; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); return; }
-  const sp = e.target.closest('[data-sharepick]'); if (sp) { const p = (D.props || []).find((q) => pid(q) === sp.dataset.sharepick); const pe = p && edgeOf(p); if (p && pe) { const txt = `${p.player} ${pe.side === 'Over' ? 'More' : 'Less'} ${pe.line} ${p.statLabel} (${p.team || ''}${p.opp ? ' vs ' + p.opp : ''}): ${pct(pe.prob)} fair chance, ${pe.edge >= 0 ? '+' : ''}${(pe.edge * 100).toFixed(1)}% edge${whyLine(p) ? '. ' + whyLine(p) : ''}.`; const url = location.origin + location.pathname; if (navigator.share) navigator.share({ title: 'Bet Finder pick', text: txt, url }).catch(() => {}); else navigator.clipboard?.writeText(txt + ' ' + url).then(() => alertSoft('Pick copied')); } return; }
+  const sp = e.target.closest('[data-sharepick]'); if (sp && sharePickImage(sp.dataset.sharepick)) return; if (sp) { const p = (D.props || []).find((q) => pid(q) === sp.dataset.sharepick); const pe = p && edgeOf(p); if (p && pe) { const txt = `${p.player} ${pe.side === 'Over' ? 'More' : 'Less'} ${pe.line} ${p.statLabel} (${p.team || ''}${p.opp ? ' vs ' + p.opp : ''}): ${pct(pe.prob)} fair chance, ${pe.edge >= 0 ? '+' : ''}${(pe.edge * 100).toFixed(1)}% edge${whyLine(p) ? '. ' + whyLine(p) : ''}.`; const url = location.origin + location.pathname; if (navigator.share) navigator.share({ title: 'Bet Finder pick', text: txt, url }).catch(() => {}); else navigator.clipboard?.writeText(txt + ' ' + url).then(() => alertSoft('Pick copied')); } return; }
   const sh = e.target.closest('[data-share]'); if (sh) { const url = location.origin + location.pathname; if (navigator.share) navigator.share({ title: 'Bet Finder', text: 'Daily PrizePicks and sportsbook edges', url }).catch(() => {}); else navigator.clipboard?.writeText(url).then(() => alertSoft('Link copied')); return; }
   const a2 = e.target.closest('[data-a2hsdone]'); if (a2) { S.a2hsDone = 1; saveSettings(); render(); return; }
   const ins = e.target.closest('[data-install]'); if (ins && deferredInstall) { deferredInstall.prompt(); deferredInstall.userChoice.finally(() => { deferredInstall = null; S.a2hsDone = 1; saveSettings(); render(); }); return; }
@@ -1670,4 +1922,5 @@ $('#settings').addEventListener('close', () => {
 // Refresh when you come back to the app.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+takeFriendLink();
 load();

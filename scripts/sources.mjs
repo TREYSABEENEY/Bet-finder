@@ -82,7 +82,7 @@ function teamInfo(c = {}) {
   const rec = (type) => (c.records || []).find((r) => r.type === type || r.name === type)?.summary || null;
   return {
     name: c.team?.displayName, abbr: c.team?.abbreviation, id: c.team?.id, score: c.score,
-    logo: c.team?.logo || null,
+    logo: c.team?.logo || null, color: c.team?.color || null, altColor: c.team?.alternateColor || null,
     record: rec('total') || rec('overall') || (c.records || [])[0]?.summary || null,
     homeRecord: rec('home'), awayRecord: rec('road') || rec('away'),
     stats: (c.statistics || []).map((x) => ({ label: x.displayName || x.abbreviation || x.name, abbr: x.abbreviation, value: x.displayValue })).filter((x) => x.value != null).slice(0, 12),

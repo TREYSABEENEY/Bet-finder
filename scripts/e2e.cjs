@@ -133,6 +133,19 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   await tap('#settingsBtn', 'settings'); await pg.selectOption('#setTheme', 'dark'); await pg.locator('#settings button.primary').click();
   await tap('#leagueChips [data-lg="ALL"]', 'all');
 
+  // ---- Lock of the Day flips open; top pick glows on its game card ----
+  await tap('#tabs [data-tab="games"]', 'games');
+  if (await pg.locator('.lock').count()) {
+    await pg.locator('.lock').first().click(); await pg.waitForTimeout(900);
+    if (!(await pg.locator('.lock.flipped').count())) bad('Lock of the Day did not flip open');
+    await empty('lock of the day');
+    note(`Lock of the Day: ${(await pg.locator('.lockface.back').innerText()).replace(/\s+/g, ' ').slice(0, 90)} | top-pick game cards: ${await pg.locator('.ev.topg').count()} | flame tags: ${await pg.locator('.tag.flame').count()}`);
+  } else note('Lock of the Day: no pick today');
+  await tap('#tabs [data-tab="log"]', 'my bets');
+  if (!(await pg.locator('.badges .badge').count())) bad('My Bets is missing the badges');
+  if (!(await pg.locator('#shareRecord').count())) bad('My Bets is missing the friends leaderboard');
+  await empty('my bets extras');
+  await tap('#tabs [data-tab="games"]', 'games');
   // ---- every game page and section ----
   await tap('#tabs [data-tab="games"]', 'games');
   const hrefs = await pg.locator('a.ev').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
