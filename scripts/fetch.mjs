@@ -8,6 +8,7 @@ import { gameMarkets, propMarkets, scan } from './ev.mjs';
 import { addWeather, updateRefHistory, addRefs } from './factors.mjs';
 import { buildAlerts, sendAlerts } from './alerts.mjs';
 import { signalsOf, fit as fitLearning, learnFor } from './learn.mjs';
+import { auditGrades } from './audit.mjs';
 import {
   espnGames, espnLiveLines, espnInjuries, espnDraftKingsProps, espnDraftKingsSoccerProps, espnAthleteName, oddsApiPrizePicks, PP_MARKETS, oddsApiBoard, dkTypeMap, isSoccer, espnLineups, espnLastMatch, nbaOfficialInjuries, nflOfficialInjuries, nhlStartingGoalies,
   draftKingsSplits, oddsApiGameLines, espnRosterIndex, espnGameLog, oddsApiEvents, oddsApiEventProps, BACKFILL_MARKETS, NFL_GAMEDAY_MARKETS, espnTeamSchedule, isCollege,
@@ -826,10 +827,37 @@ for (const p of props) {
   const k = picks[id];
   k.close = { t, prob: round(k.side === 'Over' ? closeOver : 1 - closeOver), dkLine: p.dk.line };
 }
+const GP_F = path.join(DATA, 'game-picks.json');
+let gamePicks = readJSON(GP_F, null);
+if (!gamePicks) {
+  try {
+    const r = await fetch('https://treysabeeney.github.io/Bet-finder/data/game-picks.json', { signal: AbortSignal.timeout(15000) });
+    gamePicks = r.ok ? await r.json() : {};
+  } catch { gamePicks = {}; }
+}
 for (const [id, k] of Object.entries(picks)) {
   if (now - new Date(k.start) > 60 * 24 * HOUR) { delete picks[id]; continue; }
   if (!k.result && k.prob > 0.62 && k.src !== 'PrizePicks') { delete picks[id]; continue; }
+}
+// Grades come from ESPN's final box score, only once ESPN marks the game final (box scores also have NHL blocked
+// shots, which the game logs don't). Once a day every pick from the last 120 days is graded again from the box score,
+// so late stat corrections and any wrong grade get fixed. The report goes out with the record.
+const gradeFixes = [];
+try {
+  const fresh = await auditGrades({ picks, gamePicks, now, fix: true, pendingOnly: true });
+  if (state.gradeCheck?.day !== dayKey) {
+    const rep = await auditGrades({ picks, gamePicks, now, days: 120, fix: true });
+    gradeFixes.push(...rep.changes.filter((c) => c.fromOutcome));
+    state.gradeCheck = { day: dayKey, at: t, props: rep.props, games: rep.games, fixed: rep.changes.filter((c) => c.fromOutcome).length,
+      graded: rep.changes.filter((c) => !c.fromOutcome).length + fresh.changes.length,
+      fixes: rep.changes.filter((c) => c.fromOutcome).slice(0, 50).map(({ kind, league, start, what, from, to }) => ({ kind, league, start, what, from, to })) };
+  }
+} catch (e) { console.log('Grade check failed:', e.message); }
+for (const [id, k] of Object.entries(picks)) {
   if (k.result || !gameOver(k)) continue;
+  // Box score not reachable: fall back to the player's game log, but only for a game ESPN lists as final (or long over).
+  const g0 = gameById.get(k.gameId);
+  if (g0 ? g0.state !== 'post' : now - new Date(k.start) < 12 * HOUR) continue;
   const games0 = logs[k.league]?.[k.athleteId]?.games || [];
   const row = games0.find((x) => x.id === k.gameId) || games0.find((x) => !x.id && Math.abs(new Date(x.date) - new Date(k.start)) < 12 * HOUR);
   if (row && row[k.stat] != null) {
@@ -838,6 +866,11 @@ for (const [id, k] of Object.entries(picks)) {
   } else if (now - new Date(k.start) > 48 * HOUR) {
     k.result = { value: null, outcome: 'void' }; // didn't play or no stats: PrizePicks voids these
   }
+}
+// A fixed grade also fixes what the app learns from.
+for (const c of gradeFixes) {
+  if (c.kind !== 'prop' || !learnArchive[c.id]) continue;
+  if (['win', 'loss'].includes(c.toOutcome)) learnArchive[c.id].y = c.toOutcome === 'win' ? 1 : 0; else delete learnArchive[c.id];
 }
 for (const [id, k] of Object.entries(picks)) {
   if (!k.result || !['win', 'loss'].includes(k.result.outcome) || learnArchive[id]) continue;
@@ -877,6 +910,9 @@ const record = {
     return Object.entries(g).map(([cat, list]) => ({ cat, s: summarize(list) })).filter((x) => x.s.clvN >= 100 && x.s.clvAvg < 0)
       .map((x) => ({ cat: x.cat, n: x.s.clvN, clv: x.s.clvAvg, winPct: x.s.winPct }));
   })(),
+  // Last daily re-grade from final box scores (shown under the record).
+  check: state.gradeCheck ? { at: state.gradeCheck.at, checked: state.gradeCheck.props.checked + state.gradeCheck.games.checked,
+    ok: state.gradeCheck.props.ok + state.gradeCheck.games.ok, fixed: state.gradeCheck.fixed, fixes: state.gradeCheck.fixes } : null,
   recent: allPicks.filter((k) => k.result && k.result.outcome !== 'void').sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 200)
     .map((k) => ({ player: k.player, league: k.league, stat: k.statLabel, side: k.side, line: k.line, prob: k.prob, close: k.close?.prob ?? null, value: k.result.value, outcome: k.result.outcome, start: k.start })),
 };
@@ -911,14 +947,6 @@ families.push({ name: 'Betting splits rows read', ok: splits.rows.length > 0, st
 
 // ---------------- Game picks (total, spread, winner): log the last pregame pick, grade it after the final ----------------
 // Uses site/lean.js, the exact code the app runs, so the record matches what people saw.
-const GP_F = path.join(DATA, 'game-picks.json');
-let gamePicks = readJSON(GP_F, null);
-if (!gamePicks) {
-  try {
-    const r = await fetch('https://treysabeeney.github.io/Bet-finder/data/game-picks.json', { signal: AbortSignal.timeout(15000) });
-    gamePicks = r.ok ? await r.json() : {};
-  } catch { gamePicks = {}; }
-}
 let gameRecord = null;
 try {
   const leanCtx = vm.createContext({});
@@ -952,12 +980,21 @@ try {
     try { const r = await fetch('https://treysabeeney.github.io/Bet-finder/data/game-picks-alltime.json', { signal: AbortSignal.timeout(15000) }); allTime = r.ok ? await r.json() : null; } catch { allTime = null; }
     allTime ||= { since: null, counted: {}, tally: {} };
   }
+  const letter = (o) => (o === 'win' ? 'w' : o === 'loss' ? 'l' : o === 'push' ? 'p' : null);
+  // A fixed grade moves the pick from its old column to the new one (or out, if it's now ungraded/void).
+  for (const c of gradeFixes) {
+    const k = gamePicks[c.id];
+    if (c.kind !== 'game' || !k || !allTime.counted[c.id]) continue;
+    const o = allTime.tally[`${k.league}|${k.market}|${k.label}`]; const was = letter(c.fromOutcome);
+    if (o && was && o[was] > 0) o[was]--;
+    delete allTime.counted[c.id];
+  }
   for (const [id, k] of Object.entries(gamePicks)) {
     if (!k.result || !['win', 'loss', 'push'].includes(k.result.outcome) || allTime.counted[id]) continue;
     allTime.counted[id] = 1;
     const tk = `${k.league}|${k.market}|${k.label}`;
     const o = (allTime.tally[tk] ||= { w: 0, l: 0, p: 0 });
-    o[k.result.outcome === 'win' ? 'w' : k.result.outcome === 'loss' ? 'l' : 'p']++;
+    o[letter(k.result.outcome)]++;
     if (!allTime.since || k.start < allTime.since) allTime.since = k.start;
   }
   // "counted" only needs ids that could still be graded again (picks are pruned after 120 days).

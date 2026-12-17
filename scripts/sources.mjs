@@ -545,7 +545,7 @@ export async function espnRosterIndex(league) {
 }
 
 // Which ESPN game-log column(s) make up each stat code.
-const LOG_COLS = {
+export const LOG_COLS = {
   pts: [['points']], reb: [['totalRebounds', 'rebounds']], ast: [['assists']],
   pra: [['points'], ['totalRebounds', 'rebounds'], ['assists']], pr: [['points'], ['totalRebounds', 'rebounds']],
   pa: [['points'], ['assists']], ra: [['totalRebounds', 'rebounds'], ['assists']],

@@ -1,0 +1,19 @@
+# Grade check report: re-grades saved picks from ESPN final box scores and prints any wrong grades. Changes nothing.
+# The data job already runs this check (and fixes grades) once a day; this is for looking at it by hand.
+name: Grade check report
+on:
+  workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: betdata-none
+          restore-keys: betdata-
+      - run: node scripts/audit.mjs

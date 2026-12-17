@@ -1207,9 +1207,19 @@ function appRecord() {
     <table style="margin-top:8px"><tr><th></th><th class="num">W-L</th><th class="num">Won</th><th class="num">Beat close</th><th class="num">Pending</th></tr>
       ${lg ? '' : line('Last 7 days', R.week) + Object.entries(R.byLeague || {}).map(([k, r]) => line(k, r)).join('') + line('Overs', R.bySide?.Over) + line('Unders', R.bySide?.Under) + line('Other books checked', R.byBooks?.checked) + line('DraftKings only', R.byBooks?.dkOnly)}${lg ? line(sportName + ' all time', a) : ''}
     </table>
+    ${gradeCheckLine(R)}
     <div class="small" style="margin-top:6px">Beating the closing line means the odds moved toward the pick before the game. It's the best early sign the picks are good, because wins and losses take hundreds of picks to mean anything.</div>
     ${recent.length ? `<details style="margin-top:8px"><summary>Recent graded picks${lg ? ` (${esc(sportName)})` : ''}</summary><table><tr><th>Pick</th><th class="num">Final</th><th class="num">Result</th></tr>${recent.slice(0, 40).map((k) => `<tr><td>${esc(k.player)} ${k.side === 'Over' ? 'More' : 'Less'} ${k.line} ${esc(k.stat)}</td><td class="num">${k.value ?? '–'}</td><td class="num ${k.outcome === 'win' ? 'green' : k.outcome === 'loss' ? 'red' : ''}">${k.outcome === 'win' ? 'W' : k.outcome === 'loss' ? 'L' : 'P'}</td></tr>`).join('')}</table><div class="small" style="margin-top:4px">Final = what the player actually got in the game. W/L = whether the pick hit that line.</div></details>` : ''}
   </div>`;
+}
+
+// When every grade was last re-checked against ESPN's final box scores (once a day), and what it fixed.
+function gradeCheckLine(R) {
+  const c = R?.check; if (!c?.at) return '';
+  const when = new Date(c.at), today = when.toDateString() === new Date().toDateString();
+  const t = when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const fixes = (c.fixes || []).filter(inLeague);
+  return `<div class="small" style="margin-top:6px">✓ Every grade re-checked against final box scores ${today ? `today at ${esc(t)}` : esc(when.toLocaleDateString([], { month: 'short', day: 'numeric' }))} (${c.checked.toLocaleString()} picks). ${c.fixed ? `${c.fixed} grade${c.fixed > 1 ? 's' : ''} corrected.` : 'No grades needed a fix.'}</div>${fixes.length ? `<details class="small" style="margin-top:4px"><summary>What was corrected</summary>${fixes.map((f) => `<div>${esc(f.what)} · ${esc(new Date(f.start).toLocaleDateString([], { month: 'short', day: 'numeric' }))}: ${esc(f.from)} → ${esc(f.to)}</div>`).join('')}</details>` : ''}`;
 }
 
 // Record of the green/yellow game picks (total, spread, winner), graded from final scores. Follows the sport tab.

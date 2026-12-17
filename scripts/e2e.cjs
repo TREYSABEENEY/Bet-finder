@@ -76,12 +76,22 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     for (const e of O.evs || []) if (!(e.ev > 0 && e.ev < 0.25) || e.fairP <= 0 || e.fairP >= 1) out.issues.push(`odd +EV row ${JSON.stringify(e).slice(0, 120)}`);
     for (const a of O.arbs || []) if (!(a.profit > 0) || Math.abs(a.a.stake + a.b.stake - 1) > 0.01) out.issues.push(`odd arb row`);
     out.record = D.record?.all;
+    // Graded picks: the result must match the final stat and line shown next to it.
+    const wrong = (D.record?.recent || []).filter((k) => k.value != null && k.outcome !== (k.value === k.line ? 'push' : (k.value > k.line) === (k.side === 'Over') ? 'win' : 'loss'));
+    if (wrong.length) out.issues.push(`${wrong.length} graded picks whose result doesn't match the final stat (${wrong.slice(0, 2).map((k) => `${k.player} ${k.side} ${k.line}: ${k.value} ${k.outcome}`).join('; ')})`);
+    const wrongG = (D.record?.games?.recent || []).filter((k) => k.outcome === 'void' || !/^\d+-\d+$/.test(k.score || ''));
+    if (wrongG.length) out.issues.push(`${wrongG.length} graded game picks without a final score`);
+    const ck = D.record?.check;
+    if (!ck) out.issues.push('no daily grade check yet');
+    else if (now - new Date(ck.at) > 26 * 3600e3) out.issues.push(`daily grade check is ${Math.round((now - new Date(ck.at)) / 3600e3)} hours old`);
+    out.check = ck ? { at: ck.at, checked: ck.checked, ok: ck.ok, fixed: ck.fixed } : null;
     out.updatedMinAgo = Math.round((now - new Date(D.updated)) / 60e3);
     out.live = D.games.filter((g) => g.state === 'in').map((g) => `${g.league} ${g.away.abbr}@${g.home.abbr}`);
     return out;
   });
   note(`Data: ${data.games} games, ${data.props} props, +EV ${data.evs}, arbs ${data.arbs}, odds screen ${data.screen} markets, updated ${data.updatedMinAgo} min ago, live: ${data.live.join(', ') || 'none'}`);
   note(`App record: ${JSON.stringify(data.record)}`);
+  note(`Daily grade check: ${JSON.stringify(data.check)}`);
   for (const i of data.issues.slice(0, 15)) bad(`data: ${i}`);
   if (data.updatedMinAgo > 20) bad(`data is ${data.updatedMinAgo} min old`);
 
@@ -315,6 +325,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     else note('My Bets graded picks follow the sport tab');
     {
       await pg.evaluate(() => { S.league = 'ALL'; S.tab = 'log'; render(); }); await pg.waitForTimeout(300);
+      if ((await pg.evaluate(() => !!D.record?.check)) && !/re-checked against final box scores/.test(await pg.locator('#view').innerText())) bad('My Bets: daily grade check line missing');
       const gr = pg.locator('[data-gprow]').first();
       if (await gr.count()) {
         const key = await gr.getAttribute('data-gprow'); await gr.click(); await pg.waitForTimeout(300);
