@@ -300,3 +300,93 @@ body.light .warncard { background: #fff7e6; }
 .leansum > summary { cursor: pointer; list-style: none; line-height: 1.6; }
 .leansum > summary::-webkit-details-marker { display: none; }
 .leansum .leancard .leanrow:first-child { border-top: 1px solid var(--line); }
+
+/* ---------- Motion (all of it turns off with the phone's Reduce Motion setting) ---------- */
+@keyframes rise { from { opacity: 0; transform: translateY(22px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(48px); } to { opacity: 1; transform: none; } }
+@keyframes growY { from { transform: scaleY(0); } 70% { transform: scaleY(1.12); } to { transform: scaleY(1); } }
+@keyframes growX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes drop { from { opacity: 0; transform: translateY(-10px) scaleY(.7); } to { opacity: 1; transform: none; } }
+@keyframes popped { 0% { transform: scale(1); } 30% { transform: scale(1.22); } 60% { transform: scale(.93); } 100% { transform: scale(1); } }
+@keyframes ring { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.45); } }
+@keyframes bump { 0% { transform: translateY(0) scale(1); } 35% { transform: translateY(-8px) scale(1.04); } 65% { transform: translateY(2px) scale(.99); } 100% { transform: none; } }
+@keyframes spinIn { from { transform: rotate(-180deg) scale(.4); } to { transform: none; } }
+@keyframes flashUp { 0%, 25% { background: rgba(34,216,143,.5); box-shadow: 0 0 18px rgba(34,216,143,.75); } 100% { box-shadow: none; } }
+@keyframes flashDown { 0%, 25% { background: rgba(255,97,112,.5); box-shadow: 0 0 18px rgba(255,97,112,.75); } 100% { box-shadow: none; } }
+@keyframes liveGlow { 50% { box-shadow: 0 0 0 2px rgba(255,97,112,.55), 0 0 22px rgba(255,97,112,.35); } }
+@keyframes shine { 0%, 60% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes tabPop { 0% { transform: scale(1); } 40% { transform: scale(1.35) translateY(-3px); } 100% { transform: none; } }
+@keyframes toastIn { from { opacity: 0; transform: translate(-50%, 24px) scale(.9); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes fall { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 100% { transform: translate(var(--x), 105vh) rotate(var(--r)); opacity: .9; } }
+@keyframes spin { to { transform: translate(-50%, 30px) rotate(360deg); } }
+
+/* Page and game entrances: cards rise in one after another */
+#view.enter > * { animation: rise .5s cubic-bezier(.2,.9,.25,1.15) both; }
+#view.enter > *:nth-child(2) { animation-delay: .04s; } #view.enter > *:nth-child(3) { animation-delay: .08s; }
+#view.enter > *:nth-child(4) { animation-delay: .12s; } #view.enter > *:nth-child(5) { animation-delay: .16s; }
+#view.enter > *:nth-child(6) { animation-delay: .2s; } #view.enter > *:nth-child(7) { animation-delay: .24s; }
+#view.enter > *:nth-child(8) { animation-delay: .28s; } #view.enter > *:nth-child(n+9) { animation-delay: .32s; }
+#view.gopen { animation: slideIn .4s cubic-bezier(.2,.9,.3,1) both; }
+.pexpand.pop { animation: drop .4s cubic-bezier(.2,.9,.3,1.2) both; transform-origin: top; }
+
+/* Bars and meters fill in */
+#view.enter .bars i, .pop .bars i { animation: growY .6s cubic-bezier(.2,.9,.3,1.2) both; transform-origin: bottom; }
+.bars i:nth-child(2) { animation-delay: .03s; } .bars i:nth-child(3) { animation-delay: .06s; } .bars i:nth-child(4) { animation-delay: .09s; }
+.bars i:nth-child(5) { animation-delay: .12s; } .bars i:nth-child(6) { animation-delay: .15s; } .bars i:nth-child(7) { animation-delay: .18s; }
+.bars i:nth-child(8) { animation-delay: .21s; } .bars i:nth-child(9) { animation-delay: .24s; } .bars i:nth-child(n+10) { animation-delay: .27s; }
+#view.enter .meter2 i, .pop .meter2 i, #view.enter .meter > *, .pop .meter > * { animation: growX .8s cubic-bezier(.2,.9,.3,1) .15s both; transform-origin: left; }
+
+/* Press bounce */
+.ev, .prow, .ob, .mini, .rowlink, .chips button, .seg button, .tabs button, #slipbar, .card.rowlink { transition: transform .22s cubic-bezier(.3,1.7,.5,1), box-shadow .2s, background-color .2s; }
+.ev:active, .prow:active, .rowlink:active { transform: scale(.965); box-shadow: 0 0 0 2px rgba(34,216,143,.45), 0 0 20px rgba(34,216,143,.2); }
+.ob:active, .mini:active, .chips button:active, .seg button:active, #slipbar:active { transform: scale(.9); }
+.tabs button.pop svg { animation: tabPop .45s cubic-bezier(.3,1.8,.5,1); }
+.seg button.on { transition: background-color .25s, color .25s, transform .3s cubic-bezier(.3,1.8,.5,1); }
+
+/* Adding to the slip */
+.ob { position: relative; }
+.ob.popped { animation: popped .5s cubic-bezier(.3,1.6,.5,1); }
+.ob.popped::after { content: ''; position: absolute; inset: -3px; border-radius: 12px; border: 2px solid var(--accent); animation: ring .55s ease-out forwards; pointer-events: none; }
+#slipbar.bump { animation: bump .5s cubic-bezier(.3,1.6,.5,1); }
+#slipbar.bump .slipcount { animation: spinIn .5s cubic-bezier(.3,1.6,.5,1); }
+
+/* Line moves: flash plus an arrow (shape and color, so it reads without color too) */
+.flash-up { animation: flashUp 2.6s ease-out; }
+.flash-down { animation: flashDown 2.6s ease-out; }
+.mv { position: absolute; top: 2px; right: 4px; font-size: 9px; font-style: normal; line-height: 1; }
+.flash-up .mv { color: var(--green); } .flash-down .mv { color: var(--red); }
+
+/* Live games glow, STRONG picks shine */
+.livecard { animation: liveGlow 2s ease-in-out infinite; }
+.tag.strong { position: relative; overflow: hidden; }
+.tag.strong::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.6) 50%, transparent 70%); transform: translateX(-120%); animation: shine 3s ease-in-out infinite; }
+
+/* Sliding underline under the sport tabs */
+#leagueChips { position: relative; }
+#leagueChips button.on { border-bottom-color: transparent; }
+#leagueChips .ink { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 12px var(--accent); transition: transform .45s cubic-bezier(.3,1.5,.5,1), width .45s cubic-bezier(.3,1.5,.5,1); pointer-events: none; }
+
+/* Loading shimmer */
+.skel { position: relative; height: 128px; border-radius: 16px; margin-bottom: 10px; background: linear-gradient(90deg, var(--card) 30%, #262b36 50%, var(--card) 70%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
+.skel.sk1 { height: 44px; }
+.skel i { position: absolute; left: 14px; height: 12px; border-radius: 6px; background: rgba(255,255,255,.06); }
+.skel i:nth-child(1) { top: 16px; width: 40%; } .skel i:nth-child(2) { top: 52px; width: 70%; } .skel i:nth-child(3) { top: 88px; width: 55%; }
+
+/* Toasts pop up (accent green, not blue) */
+.toast { background: var(--accent); color: #04140c; font-weight: 800; box-shadow: 0 10px 30px rgba(0,0,0,.5); animation: toastIn .4s cubic-bezier(.2,.9,.3,1.4); }
+
+/* Confetti */
+.confetti-box { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 50; }
+.confetti-box i { position: absolute; top: -16px; width: 9px; height: 14px; border-radius: 2px; animation: fall var(--d) cubic-bezier(.25,.6,.45,1) both; }
+
+/* Pull to refresh */
+#ptr { position: fixed; top: 0; left: 50%; z-index: 40; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--card); border: 2px solid var(--line); color: var(--dim); font-size: 20px; font-weight: 900; transform: translate(-50%, -60px); transition: transform .3s cubic-bezier(.3,1.5,.5,1), border-color .2s, color .2s; pointer-events: none; }
+#ptr.ready { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 16px rgba(34,216,143,.5); }
+#ptr.spin { animation: spin .7s linear infinite; border-color: var(--accent); color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .confetti-box, #ptr { display: none !important; }
+}
+#view { overflow-x: clip; }

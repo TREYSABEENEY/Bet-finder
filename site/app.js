@@ -31,6 +31,7 @@ function prepData(j) {
 async function load() {
   // Open instantly with the last data this phone saw, then swap in fresh data.
   let shown = false;
+  if (!D && !$('#view').children.length) $('#view').innerHTML = skeleton();
   if (!D && 'caches' in window) {
     try {
       const c = await caches.match(new URL('data/latest.json', location.href).href);
@@ -461,7 +462,7 @@ function pickBtn(p, side, e) {
   const sel = on === side || (on === 'auto' && e?.side === side);
   const best = e && e.side === side && e.edge > 0;
   const lean = e && e.side === side && e.edge <= 0 && prob != null && prob > 0.5;
-  return `<button class="ob ${sel ? 'sel' : ''} ${best ? 'best' : lean ? 'lean' : ''}" data-pick="${esc(pid(p))}" data-side="${side}"><small>${side === 'Over' ? 'More' : 'Less'}</small><b>${prob == null ? '–' : pct(prob)}</b></button>`;
+  return `<button class="ob ${sel ? 'sel' : ''} ${best ? 'best' : lean ? 'lean' : ''}" data-pick="${esc(pid(p))}" data-side="${side}" data-k="${esc(pid(p))}|${side}"><small>${side === 'Over' ? 'More' : 'Less'}</small><b>${prob == null ? '–' : pct(prob)}</b></button>`;
 }
 // One plain-English reason for a pick, from data we already have.
 function whyLine(p) {
@@ -863,7 +864,7 @@ function gameCard(g) {
   const sp = L.spread != null ? Math.abs(L.spread) : null;
   const spreadFor = (t) => sp == null ? '–' : sp === 0 ? 'PK' : t.abbr === favAbbr ? `-${sp}` : `+${sp}`;
   const LC = g.state === 'pre' ? leanColors(g) : {};
-  const cell = (v, k) => `<div class="ob static ${LC[k] || ''}"><b>${v}</b></div>`;
+  const cell = (v, k) => `<div class="ob static ${LC[k] || ''}" data-k="${esc(g.id)}|${k}"><b>${v}</b></div>`;
   const team = (t, side) => `<div class="tm">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ''}<div class="tmn"><b>${esc(t.name)}</b><small>${esc(t.record || '')}</small></div>${live ? `<span class="score">${t.score ?? ''}</span>` : ''}</div>
       ${cell(spreadFor(t), `Spread|${side}`)}${cell(L.total != null ? (side === 'away' ? 'O ' : 'U ') + L.total : '–', `Total|${side === 'away' ? 'over' : 'under'}`)}${cell(odds(side === 'away' ? L.awayML : L.homeML), `Winner|${side}`)}`;
   if (SOCCER.has(g.league)) {
@@ -1417,6 +1418,7 @@ function render() {
   const open = new Set($$('#view details[open]').map(key));
   renderView();
   if (open.size) $$('#view details').forEach((d) => { if (open.has(key(d))) d.open = true; });
+  afterRender();
 }
 function renderView() {
   slipBar();
@@ -1426,6 +1428,7 @@ function renderView() {
   $$('#leagueChips button').forEach((b) => b.classList.toggle('on', b.dataset.lg === S.league || (soc && b.dataset.lg === 'SOCCER')));
   $$('#soccerChips button').forEach((b) => b.classList.toggle('on', b.dataset.lg === S.league));
   $('#leagueChips').style.display = r.game ? 'none' : '';
+  requestAnimationFrame(moveInk);
   $('#soccerChips').hidden = !soc || !!r.game;
   document.body.classList.toggle('ingame', !!r.game);
   document.body.classList.toggle('light', S.theme === 'light');
@@ -1442,7 +1445,104 @@ function renderView() {
     inp.addEventListener('input', () => { playerQuery = inp.value; const pos = inp.selectionStart; render(); const n = $('#playerSearch'); n.focus(); n.setSelectionRange(pos, pos); });
   }
 }
-window.addEventListener('hashchange', () => { if (route().game) gameSection = 'players'; render(); scrollTo(0, 0); liveTick(); });
+window.addEventListener('hashchange', () => { if (route().game) gameSection = 'players'; animNext = true; render(); scrollTo(0, 0); liveTick(); });
+
+// ---------- Motion: page entrances, line-move flashes, pops and celebrations ----------
+// Everything here turns off when the phone is set to reduce motion.
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+let animNext = true, justOpened = null, justPicked = null;
+const prevVals = new Map();
+const buzz = (ms) => { try { if (!RM.matches) navigator.vibrate?.(ms); } catch { /* no vibration on this phone */ } };
+const numOf = (t) => { const m = String(t).replace(/PK/, '0').match(/[+-]?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
+function afterRender() {
+  const v = $('#view');
+  if (animNext && !RM.matches) {
+    v.classList.remove('enter', 'gopen'); void v.offsetWidth;
+    v.classList.add('enter'); if (document.body.classList.contains('ingame')) v.classList.add('gopen');
+    clearTimeout(afterRender.t); afterRender.t = setTimeout(() => v.classList.remove('enter', 'gopen'), 1100);
+  }
+  animNext = false;
+  if (justOpened) { v.querySelector(`[data-open="${CSS.escape(justOpened)}"] + .pexpand`)?.classList.add('pop'); justOpened = null; }
+  if (justPicked) {
+    v.querySelector(`[data-pick="${CSS.escape(justPicked[0])}"][data-side="${justPicked[1]}"]`)?.classList.add('popped');
+    const bar = $('#slipbar'); if (bar) { bar.classList.remove('bump'); void bar.offsetWidth; bar.classList.add('bump'); }
+    justPicked = null;
+  }
+  // A price or chance that changed since the last screen: flash green with ▲ when it went up, red with ▼ when it went down.
+  for (const el of v.querySelectorAll('[data-k]')) {
+    const k = el.dataset.k, t = el.textContent.trim(), was = prevVals.get(k);
+    prevVals.set(k, t);
+    if (was == null || was === t) continue;
+    const a = numOf(was), b = numOf(t); if (a == null || b == null || a === b) continue;
+    el.classList.add(b > a ? 'flash-up' : 'flash-down');
+    el.insertAdjacentHTML('beforeend', `<i class="mv" aria-label="${b > a ? 'moved up' : 'moved down'}">${b > a ? '▲' : '▼'}</i>`);
+  }
+  celebrate();
+}
+// Sliding underline under the sport tabs.
+function moveInk() {
+  const box = $('#leagueChips'); if (!box) return;
+  let ink = box.querySelector('.ink'); if (!ink) { ink = document.createElement('span'); ink.className = 'ink'; box.appendChild(ink); }
+  const on = box.querySelector('button.on'); if (!on || !on.offsetWidth) { ink.style.opacity = 0; return; }
+  ink.style.opacity = 1; ink.style.width = `${on.offsetWidth - 16}px`; ink.style.transform = `translateX(${on.offsetLeft + 8}px)`;
+}
+addEventListener('resize', moveInk);
+function skeleton() {
+  return '<div class="skel sk1"></div>'.repeat(1) + Array.from({ length: 5 }, () => '<div class="skel"><i></i><i></i><i></i></div>').join('');
+}
+// Confetti burst (green, amber, violet, white: no blue), squares and dots.
+function confetti(n = 90) {
+  if (RM.matches) return;
+  const box = document.createElement('div'); box.className = 'confetti-box';
+  const cols = ['#22d88f', '#ffc24b', '#a68bff', '#ffffff', '#22d88f'];
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement('i');
+    c.style.left = `${Math.random() * 100}%`;
+    c.style.background = cols[i % cols.length];
+    c.style.setProperty('--x', `${(Math.random() - 0.5) * 160}px`);
+    c.style.setProperty('--r', `${(Math.random() - 0.5) * 1080}deg`);
+    c.style.setProperty('--d', `${1.4 + Math.random() * 1.2}s`);
+    c.style.animationDelay = `${Math.random() * 0.25}s`;
+    if (i % 3 === 0) c.style.borderRadius = '50%';
+    box.appendChild(c);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 3200);
+}
+// Once a day: if the app's picks had a winning day yesterday, celebrate it on the Games screen.
+function celebrate() {
+  if (!D?.record?.recent || S.tab !== 'games' || route().game) return;
+  const yd = new Date(Date.now() - 86400e3).toLocaleDateString('en-CA');
+  if (localStorage.getItem('bf.party') === yd) return;
+  const yrec = D.record.recent.filter((k) => new Date(k.start).toLocaleDateString('en-CA') === yd && inLeague(k));
+  const w = yrec.filter((k) => k.outcome === 'win').length, l = yrec.filter((k) => k.outcome === 'loss').length;
+  if (w < 3 || w <= l) return;
+  localStorage.setItem('bf.party', yd);
+  setTimeout(() => { confetti(); buzz([20, 60, 20]); alertSoft(`🎉 ${w} picks hit yesterday (${w}-${l})`); }, 500);
+}
+// Pull down from the top to refresh.
+(() => {
+  const ptr = document.createElement('div'); ptr.id = 'ptr'; ptr.innerHTML = '<span>↻</span>'; document.body.appendChild(ptr);
+  let y0 = null, dy = 0, busy = false;
+  addEventListener('touchstart', (e) => { y0 = !busy && scrollY <= 0 && !document.querySelector('dialog[open]') ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    if (scrollY > 0) { y0 = null; ptr.style.transform = ''; return; }
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    const d = Math.min(dy, 130);
+    ptr.style.transform = `translate(-50%, ${d * 0.9 - 60}px) rotate(${d * 3}deg)`;
+    if (!ptr.classList.contains('ready') && dy > 85) buzz(10);
+    ptr.classList.toggle('ready', dy > 85);
+  }, { passive: true });
+  addEventListener('touchend', async () => {
+    if (y0 == null) return; y0 = null;
+    if (dy > 85) {
+      busy = true; ptr.classList.add('spin'); ptr.style.transform = 'translate(-50%, 30px)';
+      await load(); busy = false; alertSoft('✓ Up to date');
+    }
+    ptr.classList.remove('ready', 'spin'); ptr.style.transform = ''; dy = 0;
+  });
+})();
 
 // ---------- Events ----------
 $('#slipbar').addEventListener('click', openSlip);
@@ -1452,12 +1552,13 @@ $('#slipSheet').addEventListener('click', (e) => {
   if (pk) { toggleSlip(pk.dataset.pick, pk.dataset.side); render(); $('#slipBody').innerHTML = viewSlip(D?.props || []); if (!slip.length) $('#slipSheet').close(); return; }
   if (e.target.closest('#clearSlip')) { slip = []; saveSlip(); render(); $('#slipSheet').close(); }
 });
-$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.tab = b.dataset.tab; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); });
-$('#leagueChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.league = b.dataset.lg; saveSettings(); render(); });
-$('#soccerChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.league = b.dataset.lg; saveSettings(); render(); });
+$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; animNext = true; buzz(8); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); S.tab = b.dataset.tab; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); });
+$('#leagueChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; animNext = true; buzz(8); S.league = b.dataset.lg; saveSettings(); render(); });
+$('#soccerChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; animNext = true; S.league = b.dataset.lg; saveSettings(); render(); });
 $('#view').addEventListener('click', (e) => {
+  if (e.target.closest('.seg button, [data-goto]')) animNext = true;
   const pk = e.target.closest('[data-pick]');
-  if (pk) { e.preventDefault(); e.stopPropagation(); toggleSlip(pk.dataset.pick, pk.dataset.side); render(); return; }
+  if (pk) { e.preventDefault(); e.stopPropagation(); toggleSlip(pk.dataset.pick, pk.dataset.side); const added = slipSide(pk.dataset.pick) != null; justPicked = added ? [pk.dataset.pick, pk.dataset.side] : null; buzz(added ? [12, 40, 18] : 8); render(); return; }
   const fv = e.target.closest('[data-fav]');
   if (fv) { e.preventDefault(); e.stopPropagation(); const k = fv.dataset.fav; favs.has(k) ? favs.delete(k) : favs.add(k); saveFavs(); render(); return; }
   const qb = e.target.closest('[data-q]'); if (qb) { playerQuery = qb.dataset.q; render(); return; }
@@ -1474,7 +1575,7 @@ $('#view').addEventListener('click', (e) => {
   const ok = e.target.closest('[data-okind]'); if (ok) { oddsKind = ok.dataset.okind; render(); return; }
   const me = e.target.closest('[data-minev]'); if (me) { minEv = Number(me.dataset.minev); render(); return; }
   if (e.target.closest('.pexpand button, .pexpand a')) { /* buttons inside an open card handled below */ }
-  else { const op = e.target.closest('[data-open]'); if (op) { const id = op.dataset.open; openProps.has(id) ? openProps.delete(id) : openProps.add(id); render(); return; } }
+  else { const op = e.target.closest('[data-open]'); if (op) { const id = op.dataset.open; openProps.has(id) ? openProps.delete(id) : (openProps.add(id), justOpened = id); buzz(6); render(); return; } }
   const sb = e.target.closest('[data-slip]');
   if (sb) { const id = sb.dataset.slip; slip = slip.includes(id) ? slip.filter((x) => x !== id) : slip.concat(id).slice(-6); saveSlip(); render(); return; }
   if (e.target.closest('#clearSlip')) { slip = []; saveSlip(); render(); return; }
@@ -1548,9 +1649,11 @@ $('#logDialog').addEventListener('close', () => {
   if (rv !== 'save') return;
   const b = Object.fromEntries(new FormData(f).entries());
   b.id = id || Math.random().toString(36).slice(2);
+  const wasWin = bets.find((x) => x.id === b.id)?.result === 'win';
   bets = bets.filter((x) => x.id !== b.id).concat(b);
   saveBets();
   render();
+  if (b.result === 'win' && !wasWin) { confetti(); buzz([20, 60, 20, 60, 40]); alertSoft('🎉 Winner! Cashed it'); }
 });
 
 $('#searchBtn').addEventListener('click', () => { S.tab = 'players'; saveSettings(); if (location.hash) location.hash = ''; render(); setTimeout(() => $('#playerSearch')?.focus(), 50); });
