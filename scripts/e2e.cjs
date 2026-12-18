@@ -26,7 +26,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     const el = pg.locator(sel).first();
     if (!(await el.count())) { note(`(skip ${where}: nothing to tap)`); return false; }
     await el.scrollIntoViewIfNeeded().catch(() => {});
-    await el.click({ timeout: 5000 }).catch((e) => bad(`${where}: tap failed ${e.message.split('\n')[0]}`));
+    await el.click({ timeout: 5000 }).catch(async () => { await closeRecap(); await el.click({ timeout: 5000 }).catch((e) => bad(`${where}: tap failed ${e.message.split('\n')[0]}`)); });
     await pg.waitForTimeout(250);
     if (/data-lg|Chips/.test(sel)) { await pg.waitForTimeout(800); await closeRecap(); }
     return true;
