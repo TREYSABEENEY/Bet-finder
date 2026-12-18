@@ -151,6 +151,9 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   note(`Locks: ${await pg.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(D.locks?.today || {}).map(([k, v]) => [k, v.lock ? 'locked' : 'waiting']))))} | waiting cards ${await pg.locator('.lock.waiting').count()} | record ${await pg.evaluate(() => JSON.stringify(D.locks?.record?.all || null))}`);
   if (!(await pg.evaluate(() => !!D.locks?.record))) bad('Lock of the Day data missing');
   await tap('#tabs [data-tab="log"]', 'my bets'); if (!(await pg.locator('h3', { hasText: 'Lock of the Day record' }).count())) bad('My Bets is missing the Lock of the Day record'); await tap('#tabs [data-tab="games"]', 'games');
+  if (await pg.locator('.lock').count()) bad('Lock of the Day cards showing on the All tab');
+  { const lockLg = await pg.evaluate(() => { const T = D.locks?.today || {}; const sp = ['NBA', 'NHL', 'NFL', 'NCAAB', 'NCAAF'].find((k) => T[k]?.lock) || ['NBA', 'NHL', 'NFL'].find((k) => T[k]); return sp || null; });
+    if (lockLg) { await tap(`#leagueChips [data-lg="${lockLg}"]`, `league ${lockLg}`); if (!(await pg.locator('.lock').count())) bad(`${lockLg} tab is missing its Lock of the Day card`); } }
   if (await pg.locator('.lock[data-lock]').count()) {
     await pg.locator('.lock[data-lock]').first().click(); await pg.waitForTimeout(900);
     if (!(await pg.locator('.lock.flipped').count())) bad('Lock of the Day did not flip open');
@@ -161,7 +164,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   if (!(await pg.locator('.badges .badge').count())) bad('My Bets is missing the badges');
   if (!(await pg.locator('#shareRecord').count())) bad('My Bets is missing the friends leaderboard');
   await empty('my bets extras');
-  await tap('#tabs [data-tab="games"]', 'games');
+  await tap('#tabs [data-tab="games"]', 'games'); await tap('#leagueChips [data-lg="ALL"]', 'all');
   // ---- every game page and section ----
   await tap('#tabs [data-tab="games"]', 'games');
   const hrefs = await pg.locator('a.ev').evaluateAll((els) => els.map((e) => e.getAttribute('href')));

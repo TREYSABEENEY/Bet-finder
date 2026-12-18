@@ -1548,7 +1548,7 @@ function lockFace(sp, L) {
 }
 function lockCard() {
   const T = D?.locks?.today || {};
-  const sports = S.league === 'ALL' ? LOCK_ORDER.filter((sp) => T[sp] && !['NCAAB', 'NCAAF'].includes(sp)) : [lockSportOf(S.league)].filter((sp) => T[sp]);
+  const sports = S.league === 'ALL' ? [] : [lockSportOf(S.league)].filter((sp) => T[sp]); // only on the sport's own tab
   const O = opened();
   return sports.map((sp) => {
     const x = T[sp];
