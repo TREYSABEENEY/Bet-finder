@@ -1799,17 +1799,21 @@ function recapData(yd) {
   return { props: wl(props), games: wl(games), byLg, hits, n: props.length + games.length };
 }
 function celebrate() {
-  if (!D?.record || S.tab !== 'games' || route().game || document.querySelector('dialog[open]')) return;
+  // Once per sport tab per day: All, NBA, NFL, NHL, college and soccer each get their own pop-up.
+  if (!D?.record || S.tab === 'log' || route().game || document.querySelector('dialog[open]')) return;
   const yd = new Date(Date.now() - 86400e3).toLocaleDateString('en-CA');
-  if (localStorage.getItem('bf.recap') === yd) return;
-  const R = recapData(yd); if (!R.n) return;
-  localStorage.setItem('bf.recap', yd);
+  let seen; try { seen = JSON.parse(localStorage.getItem('bf.recap') || '{}'); } catch { seen = {}; }
+  if (typeof seen !== 'object' || seen.day !== yd) seen = { day: yd, tabs: [] };
+  if (seen.tabs.includes(S.league)) return;
+  const R = recapData(yd);
+  seen.tabs.push(S.league); localStorage.setItem('bf.recap', JSON.stringify(seen));
+  if (!R.n) return;
   const pctOf = (x) => (x.w + x.l ? Math.round((x.w / (x.w + x.l)) * 100) : 0);
   const good = (x) => x.w + x.l && x.w / (x.w + x.l) >= 0.542;
   const line = (label, x) => x.w + x.l ? `<div class="rcrow"><span>${label}</span><b class="${good(x) ? 'green' : 'red'}">${good(x) ? '✓' : '✗'} ${x.w}-${x.l}</b><span class="small">${pctOf(x)}%</span></div>` : '';
   const win = (R.props.w + R.games.w) > (R.props.l + R.games.l);
   let dlg = $('#recap'); if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'recap'; dlg.className = 'sheet recap'; document.body.appendChild(dlg); dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('[data-rclose]')) dlg.close(); if (e.target.closest('[data-rlog]')) { dlg.close(); S.tab = 'log'; saveSettings(); animNext = true; render(); scrollTo(0, 0); } }); }
-  dlg.innerHTML = `<div class="grab"></div><div class="rchead">${win ? '🎉' : '📊'} Yesterday's record</div>
+  dlg.innerHTML = `<div class="grab"></div><div class="rchead">${win ? '🎉' : '📊'} ${S.league === 'ALL' ? '' : esc(S.league === 'SOCCER' ? 'Soccer' : LEAGUE_NAME[S.league] || S.league) + ' · '}Yesterday's record</div>
     <div class="small" style="text-align:center;margin-bottom:10px">${new Date(Date.now() - 86400e3).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}${S.league !== 'ALL' ? ` · ${esc(LEAGUE_NAME[S.league] || S.league)}` : ''}</div>
     <div class="card">${line('Player picks', R.props)}${line('Game picks', R.games)}</div>
     ${Object.keys(R.byLg).length > 1 ? `<h3>By sport</h3><div class="card">${Object.entries(R.byLg).map(([lg, x]) => line(esc(LEAGUE_NAME[lg] || lg), x)).join('')}</div>` : ''}

@@ -19,12 +19,16 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     const o = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (o > 2) bad(`${where}: page is ${o}px wider than the phone screen`);
   };
+  let recaps = 0;
+  const closeRecap = async () => { if (await pg.locator('#recap[open]').count()) { recaps++; const t = await pg.locator('#recap').innerText(); if (/undefined|NaN/.test(t)) bad('daily record pop-up shows undefined/NaN'); await pg.locator('#recap [data-rclose]').click(); await pg.waitForTimeout(250); } };
   const tap = async (sel, where) => {
+    await closeRecap();
     const el = pg.locator(sel).first();
     if (!(await el.count())) { note(`(skip ${where}: nothing to tap)`); return false; }
     await el.scrollIntoViewIfNeeded().catch(() => {});
     await el.click({ timeout: 5000 }).catch((e) => bad(`${where}: tap failed ${e.message.split('\n')[0]}`));
     await pg.waitForTimeout(250);
+    if (/data-lg|Chips/.test(sel)) { await pg.waitForTimeout(800); await closeRecap(); }
     return true;
   };
   const empty = async (where) => {
@@ -386,6 +390,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   }
 
   note(`More bets tab checked on ${moreSeen} game pages`);
+  note(`Daily record pop-ups seen (one per sport tab): ${recaps}`);
   // ---- college: own tabs, kept off the All board, game page has picks and no Players tab ----
   {
     const cnt = await pg.evaluate(() => ({ cbb: D.games.filter((g) => g.league === 'NCAAB').length, cfb: D.games.filter((g) => g.league === 'NCAAF').length }));
