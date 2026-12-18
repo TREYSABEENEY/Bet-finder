@@ -643,6 +643,12 @@ for (const [k, list] of byPlayer) {
   for (const p of list) { p.role = key ? 'key' : 'bench'; p.importance = Math.round(score * 10) / 10; }
 }
 
+// ---------------- Stadium weather (outdoor football only), before picks are made so weather counts in them ----------------
+const FACTORS_F = path.join(DATA, 'cache', 'factors.json');
+const factorsCache = readJSON(FACTORS_F, {});
+factorsCache.geo ||= {}; factorsCache.games ||= {}; factorsCache.days ||= {};
+try { await addWeather(games, factorsCache); } catch (e) { console.log('Weather failed:', e.message); }
+
 // ---------------- Self-learning: refit once a day from the graded history, then adjust today's chances ----------------
 if (!learnModel || learnModel.v !== 2 || learnModel.day !== dayKey || (learnModel.graded < 50 && Object.keys(learnArchive).length >= 50)) {
   learnModel = { ...fitLearning(Object.values(learnArchive), now), day: dayKey, v: 2 };
@@ -903,13 +909,24 @@ const record = {
   byLeague: Object.fromEntries(leagues.map((lg) => [lg, fromTally(propsAll.tally[`lg|${lg}`], allPicks.filter((k) => k.league === lg))])),
   bySide: { Over: fromTally(propsAll.tally['side|Over'], allPicks.filter((k) => k.side === 'Over')), Under: fromTally(propsAll.tally['side|Under'], allPicks.filter((k) => k.side === 'Under')) },
   byBooks: { checked: summarize(allPicks.filter((k) => k.books > 0)), dkOnly: summarize(allPicks.filter((k) => !k.books)) },
-  // Pick types (sport + stat + PrizePicks/DraftKings line) that keep losing to the closing line over 100+ picks:
-  // the app stops ranking them. Losing to the close over a big sample means the "edge" isn't real.
+  // Pick types (sport + stat + PrizePicks/DraftKings line) the app stops ranking, only when the evidence is clear
+  // (100+ graded picks): they win clearly less than break-even (95% one-sided test), or they lose to the closing
+  // line by more than luck explains (t below -2.5). A tiny negative average alone isn't enough: on the replay test,
+  // that older rule hid about 4 of 5 picks, including winning types, for a gain within normal luck.
   weak: (() => {
     const g = {};
     for (const k of allPicks) (g[`${k.league}|${k.stat}|${k.src}`] ||= []).push(k);
-    return Object.entries(g).map(([cat, list]) => ({ cat, s: summarize(list) })).filter((x) => x.s.clvN >= 100 && x.s.clvAvg < 0)
-      .map((x) => ({ cat: x.cat, n: x.s.clvN, clv: x.s.clvAvg, winPct: x.s.winPct }));
+    const out = [];
+    for (const [cat, list] of Object.entries(g)) {
+      const s = summarize(list), n = s.wins + s.losses;
+      const z = n ? (s.wins - n * BE) / Math.sqrt(n * BE * (1 - BE)) : 0;
+      const cl = list.filter((k) => k.close?.prob != null && now > new Date(k.start) && k.close.t !== k.t).map((k) => k.close.prob - k.prob);
+      const m = cl.length ? cl.reduce((a, b) => a + b, 0) / cl.length : 0;
+      const sd = cl.length > 1 ? Math.sqrt(cl.reduce((a, b) => a + (b - m) ** 2, 0) / (cl.length - 1)) : 0;
+      const t = sd ? m / (sd / Math.sqrt(cl.length)) : 0;
+      if ((n >= 100 && z < -1.645) || (cl.length >= 100 && t < -2.5)) out.push({ cat, n: s.clvN, clv: s.clvAvg, winPct: s.winPct });
+    }
+    return out;
   })(),
   recent: allPicks.filter((k) => k.result && k.result.outcome !== 'void').sort((a, b) => new Date(b.start) - new Date(a.start))
     // last 4 days in full (the app's daily record needs all of yesterday), and at least 200
@@ -932,15 +949,12 @@ families.push({ name: 'Betting splits rows read', ok: splits.rows.length > 0, st
 
 // ---------------- Game factors: NFL stadium weather, NBA/NFL referee tendencies ----------------
 {
-  const ff = path.join(DATA, 'cache', 'factors.json');
-  const fc = readJSON(ff, {});
-  fc.geo ||= {}; fc.games ||= {}; fc.days ||= {};
+  const ff = FACTORS_F, fc = factorsCache; // weather was added earlier, before picks
   try {
-    await addWeather(games, fc);
     const hist = {};
     for (const lg of ['NBA', 'NFL']) if (leagues.includes(lg)) hist[lg] = await updateRefHistory(lg, fc);
     await addRefs(games, fc);
-    console.log(`Weather: ${games.filter((g) => g.wx).length} outdoor football games | referees assigned: ${games.filter((g) => g.refInfo).length} games | referee history: ${JSON.stringify(hist)}`);
+    console.log(`Weather: ${games.filter((g) => g.wx).length} outdoor football games (${games.filter((g) => g.wx?.impact).length} with bad weather; ${games.filter((g) => g.roof).length} retractable roofs skipped) | referees assigned: ${games.filter((g) => g.refInfo).length} games | referee history: ${JSON.stringify(hist)}`);
   } catch (e) { console.log('Game factors failed:', e.message); }
   writeJSON(ff, fc);
 }
