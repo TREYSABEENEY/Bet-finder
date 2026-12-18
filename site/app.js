@@ -1399,7 +1399,7 @@ function viewLog() {
     <div class="card"><div class="small">Record</div><div class="big">${wins}-${settled.length - wins}</div></div>
     <div class="card"><div class="small">ROI</div><div class="big">${staked ? ((pl / staked) * 100).toFixed(1) + '%' : '–'}</div></div>
     <div class="card"><div class="small">1 unit (1% of $${S.bankroll})</div><div class="big">$${unit.toFixed(2)}</div></div>
-  </div>` + streakCard() + badgesCard() + friendsCard() + appRecord() + gameRecordCard() + learnCard() + (() => {
+  </div>` + streakCard() + lockRecordCard() + badgesCard() + friendsCard() + appRecord() + gameRecordCard() + learnCard() + (() => {
     const cl = list.map(clvOf).filter((c) => c && c.v != null);
     if (!cl.length) return '';
     const beat = cl.filter((c) => c.v > 0.001).length, avg = cl.reduce((a, c) => a + c.v, 0) / cl.length;
@@ -1525,49 +1525,58 @@ function topPick() {
   return p;
 }
 const topPickId = () => { const p = topPick(); return p ? pid(p) : null; };
-// Lock of the Day: one per sport per day. It's frozen on this phone so it doesn't change as prices move, and it
-// doesn't move on to the next day's games until every game of that sport's day is final. Tap to flip it open.
-const LOCK_SPORTS = ['NBA', 'NFL', 'NHL'];
-const gameDay = (g) => new Date(g.start).toLocaleDateString('en-CA');
-function lockStore() { const L = JSON.parse(localStorage.getItem('bf.locks') || '{}'); L.picks ||= {}; return L; }
-function lockFor(lg) {
-  const L = lockStore(); const cur = L.picks[lg];
-  const games = (D?.games || []).filter((g) => g.league === lg);
-  // Keep the current lock while any game on its day is still to come or in progress.
-  if (cur && games.some((g) => gameDay(g) === cur.date && g.state !== 'post')) return cur;
-  if (!D) return cur || null;
-  const next = games.filter((g) => g.state === 'pre').map(gameDay).sort()[0];
-  if (!next) return null;
-  if (cur && cur.date === next) return cur;
-  if (games.some((g) => g.state === 'in' && gameDay(g) < next)) return null; // today's games still going: wait
-  const p = byEdge(starters((D.props || []).filter((q) => q.league === lg && !q.live))).find((q) => { const g = gameById(q.gameId); return edgeOf(q).edge > 0 && g?.state === 'pre' && gameDay(g) === next; });
-  if (!p) return null;
-  const e = edgeOf(p);
-  L.picks[lg] = { id: pid(p), side: e.side, line: e.line, prob: e.prob, edge: e.edge, player: p.player, stat: p.statLabel, gameId: p.gameId, date: next, strong: isStrong(p), open: false };
-  localStorage.setItem('bf.locks', JSON.stringify(L));
-  return L.picks[lg];
+// Lock of the Day: one per sport, chosen by the data job (everyone sees the same one). It waits until every
+// game on the slate has its data and the top pick holds steady, then never changes. Tap to flip it open.
+const LOCK_ORDER = ['NBA', 'NFL', 'NHL', 'NCAAB', 'NCAAF', 'SOCCER'];
+const LOCK_NAME = { NBA: 'NBA', NFL: 'NFL', NHL: 'NHL', NCAAB: 'CBB', NCAAF: 'CFB', SOCCER: 'Soccer' };
+const lockSportOf = (lg) => (lg === 'SOCCER' || SOCCER.has(lg) ? 'SOCCER' : lg);
+const opened = () => new Set(JSON.parse(localStorage.getItem('bf.lockOpen') || '[]'));
+const tm12 = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function lockRec(sp) { const r = sp ? D?.locks?.record?.bySport?.[sp] : D?.locks?.record?.all; return r && r.w + r.l ? `Locks ${r.w}-${r.l}${r.p ? '-' + r.p : ''}` : ''; }
+function lockFace(sp, L) {
+  if (L.kind === 'prop') {
+    const p = (D.props || []).find((q) => pid(q) === L.pid);
+    return `${p ? headshot(p) : ''}<div style="flex:1;min-width:0"><div class="small">🔒 ${LOCK_NAME[sp]} LOCK OF THE DAY · ${esc(L.game)} · ${when({ start: L.start })}</div>
+      <div class="lockpick">${esc(L.player)} <span class="${L.side === 'Over' ? 'green' : 'red'}">${L.side === 'Over' ? '▲ MORE' : '▼ LESS'} ${L.line}</span> ${esc(L.stat)}</div>
+      <div class="small"><b class="green">${pct(L.prob)}</b> chance when it locked at ${tm12(L.at)}${lockRec(sp) ? ` · ${lockRec(sp)}` : ''}${L.result ? ` · <b class="${L.result.outcome === 'win' ? 'green' : L.result.outcome === 'loss' ? 'red' : ''}">${L.result.outcome === 'win' ? '✓ Hit' : L.result.outcome === 'loss' ? '✗ Miss' : L.result.outcome === 'push' ? 'Push' : 'Void'}${L.result.value != null ? ` (${esc(String(L.result.value))})` : ''}</b>` : ''}</div></div>
+      ${p && available(p) && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}
+      ${p && available(p) ? `<button class="mini" data-pick="${esc(L.pid)}" data-side="${L.side}">${slipSide(L.pid) ? '✓ In slip' : '+ Slip'}</button>` : ''}`;
+  }
+  return `<div style="flex:1;min-width:0"><div class="small">🔒 ${LOCK_NAME[sp]} LOCK OF THE DAY · ${esc(LEAGUE_NAME[L.league] || L.league)} · ${when({ start: L.start })}</div>
+    <div class="lockpick">${esc(L.game)}: <span class="green">${esc(L.market === 'Winner' ? `${L.side} to win` : L.side)}</span></div>
+    <div class="small">${esc(L.label)} · <b class="green">${pct(L.prob)}</b> chance when it locked at ${tm12(L.at)}${lockRec(sp) ? ` · ${lockRec(sp)}` : ''}${L.result ? ` · <b class="${L.result.outcome === 'win' ? 'green' : L.result.outcome === 'loss' ? 'red' : ''}">${L.result.outcome === 'win' ? '✓ Hit' : L.result.outcome === 'loss' ? '✗ Miss' : L.result.outcome === 'push' ? 'Push' : 'Void'} ${esc(L.result.value || '')}</b>` : ''}</div></div>`;
 }
 function lockCard() {
-  const sports = S.league === 'ALL' ? LOCK_SPORTS : LOCK_SPORTS.includes(S.league) ? [S.league] : [];
-  return sports.map((lg) => {
-    const k = lockFor(lg); if (!k) return '';
-    const p = (D.props || []).find((q) => pid(q) === k.id); const g = gameById(k.gameId); const st = p ? streakOf(p) : null;
-    return `<div class="lock ${k.open ? 'flipped' : ''}" data-lock="${esc(lg)}"><div class="lockin">
-    <div class="lockface front"><div class="lockicon">🔒</div><b>${esc(lg)} LOCK OF THE DAY</b><span class="small">Tap to reveal</span></div>
-    <div class="lockface back">${p ? headshot(p) : ''}<div style="flex:1;min-width:0"><div class="small">🔒 ${esc(lg)} LOCK OF THE DAY${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)} · ${when(g)}` : ''}</div>
-      <div class="lockpick">${esc(k.player)} <span class="${k.side === 'Over' ? 'green' : 'red'}">${k.side === 'Over' ? '▲ MORE' : '▼ LESS'} ${k.line}</span> ${esc(k.stat)}</div>
-      <div class="small"><b class="green">${pct(k.prob)}</b> chance · +${(k.edge * 100).toFixed(1)}% edge${st && st.n >= 3 && st.side === k.side ? ` · 🔥 ${st.n} straight` : ''}${k.strong ? ' · STRONG' : ''}${g?.state === 'in' ? ' · <span class="amber">game on</span>' : g?.state === 'post' ? ' · game over' : !p || !available(p) ? ' · <span class="amber">no longer on the board</span>' : ''}</div></div>
-      ${p && available(p) && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}
-      ${p && available(p) ? `<button class="mini" data-pick="${esc(k.id)}" data-side="${k.side}">${slipSide(k.id) ? '✓ In slip' : '+ Slip'}</button>` : ''}</div>
-  </div></div>`;
+  const T = D?.locks?.today || {};
+  const sports = S.league === 'ALL' ? LOCK_ORDER.filter((sp) => T[sp] && !['NCAAB', 'NCAAF'].includes(sp)) : [lockSportOf(S.league)].filter((sp) => T[sp]);
+  const O = opened();
+  return sports.map((sp) => {
+    const x = T[sp];
+    if (x.pending) {
+      const P = x.pending;
+      return `<div class="lock waiting"><div class="lockface front static"><div class="lockicon">⏳</div><b>${LOCK_NAME[sp]} LOCK OF THE DAY</b><span class="small">Locks in once every game's data is in and the pick holds steady, by ${tm12(P.locksBy)} at the latest.${P.ready ? ' All data in, checking it holds…' : ''}</span>${lockRec(sp) ? `<span class="small">${lockRec(sp)}</span>` : ''}</div></div>`;
+    }
+    const L = x.lock;
+    return `<div class="lock ${O.has(L.key) ? 'flipped' : ''}" data-lock="${esc(L.key)}" data-lockgame="${esc(L.gameId)}" data-lockpid="${esc(L.pid || '')}"><div class="lockin">
+      <div class="lockface front"><div class="lockicon">🔒</div><b>${LOCK_NAME[sp]} LOCK OF THE DAY</b><span class="small">Locked at ${tm12(L.at)} · tap to reveal</span></div>
+      <div class="lockface back">${lockFace(sp, L)}</div></div></div>`;
   }).join('');
 }
 function revealLock(el) {
-  const lg = el.dataset.lock; const L = lockStore(); const k = L.picks[lg]; if (!k) return;
-  if (k.open) { openProps.add(k.id); location.hash = `#game/${encodeURIComponent(k.gameId)}`; return; }
-  k.open = true; localStorage.setItem('bf.locks', JSON.stringify(L));
+  const O = opened(); const k = el.dataset.lock;
+  if (O.has(k)) { if (el.dataset.lockpid) openProps.add(el.dataset.lockpid); location.hash = `#game/${encodeURIComponent(el.dataset.lockgame)}`; return; }
+  O.add(k); localStorage.setItem('bf.lockOpen', JSON.stringify([...O].slice(-60)));
   el.classList.add('flipped'); buzz([15, 50, 25]);
   setTimeout(() => confetti(50), 350);
+}
+// Lock of the Day record (My Bets): all-time, by sport, and every lock.
+function lockRecordCard() {
+  const R = D?.locks?.record; if (!R) return '';
+  const row = (name, r) => r && (r.w + r.l + r.p) ? `<tr><td>${esc(name)}</td><td class="num">${r.w}-${r.l}${r.p ? '-' + r.p : ''}</td><td class="num ${r.w / Math.max(1, r.w + r.l) >= 0.5 ? 'green' : 'red'}">${r.w + r.l ? Math.round((r.w / (r.w + r.l)) * 100) + '%' : '–'}</td></tr>` : '';
+  const list = (R.recent || []).filter((L) => S.league === 'ALL' || L.sport === lockSportOf(S.league)).slice(0, 20);
+  return `<h3>🔒 Lock of the Day record</h3><div class="card"><table><tr><th>Sport</th><th class="num">W-L</th><th class="num">Won</th></tr>${row('All sports', R.all)}${LOCK_ORDER.map((sp) => row(LOCK_NAME[sp], R.bySport?.[sp])).join('')}</table>
+    ${!(R.all.w + R.all.l + R.all.p) ? `<div class="small" style="margin-top:6px">The first locks are being graded. ${R.all.pending ? `${R.all.pending} pending.` : ''}</div>` : ''}
+    ${list.length ? `<details style="margin-top:8px"><summary>Every lock</summary><table class="small">${list.map((L) => `<tr><td>${esc(LOCK_NAME[L.sport])} · ${new Date(L.start).toLocaleDateString([], { month: 'short', day: 'numeric' })}</td><td>${esc(L.kind === 'prop' ? `${L.player} ${L.side === 'Over' ? 'MORE' : 'LESS'} ${L.line} ${L.stat}` : `${L.game}: ${L.side}`)}</td><td class="num ${L.result?.outcome === 'win' ? 'green' : L.result?.outcome === 'loss' ? 'red' : ''}">${!L.result ? 'Pending' : L.result.outcome === 'win' ? '✓ W' : L.result.outcome === 'loss' ? '✗ L' : L.result.outcome === 'push' ? 'P' : 'Void'}</td></tr>`).join('')}</table></details>` : ''}</div>`;
 }
 // Your win streak from My Bets (pushes don't break it).
 function myStreak() {
@@ -1825,17 +1834,21 @@ function recapData(yd) {
   return { props: wl(props), games: wl(games), byLg, hits, n: props.length + games.length };
 }
 function celebrate() {
-  if (!D?.record || S.tab !== 'games' || route().game || document.querySelector('dialog[open]')) return;
+  // Once per sport tab per day: All, NBA, NFL, NHL, college and soccer each get their own pop-up.
+  if (!D?.record || S.tab === 'log' || route().game || document.querySelector('dialog[open]')) return;
   const yd = new Date(Date.now() - 86400e3).toLocaleDateString('en-CA');
-  if (localStorage.getItem('bf.recap') === yd) return;
-  const R = recapData(yd); if (!R.n) return;
-  localStorage.setItem('bf.recap', yd);
+  let seen; try { seen = JSON.parse(localStorage.getItem('bf.recap') || '{}'); } catch { seen = {}; }
+  if (typeof seen !== 'object' || seen.day !== yd) seen = { day: yd, tabs: [] };
+  if (seen.tabs.includes(S.league)) return;
+  const R = recapData(yd);
+  seen.tabs.push(S.league); localStorage.setItem('bf.recap', JSON.stringify(seen));
+  if (!R.n) return;
   const pctOf = (x) => (x.w + x.l ? Math.round((x.w / (x.w + x.l)) * 100) : 0);
   const good = (x) => x.w + x.l && x.w / (x.w + x.l) >= 0.542;
   const line = (label, x) => x.w + x.l ? `<div class="rcrow"><span>${label}</span><b class="${good(x) ? 'green' : 'red'}">${good(x) ? '✓' : '✗'} ${x.w}-${x.l}</b><span class="small">${pctOf(x)}%</span></div>` : '';
   const win = (R.props.w + R.games.w) > (R.props.l + R.games.l);
   let dlg = $('#recap'); if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'recap'; dlg.className = 'sheet recap'; document.body.appendChild(dlg); dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('[data-rclose]')) dlg.close(); if (e.target.closest('[data-rlog]')) { dlg.close(); S.tab = 'log'; saveSettings(); animNext = true; render(); scrollTo(0, 0); } }); }
-  dlg.innerHTML = `<div class="grab"></div><div class="rchead">${win ? '🎉' : '📊'} Yesterday's record</div>
+  dlg.innerHTML = `<div class="grab"></div><div class="rchead">${win ? '🎉' : '📊'} ${S.league === 'ALL' ? '' : esc(S.league === 'SOCCER' ? 'Soccer' : LEAGUE_NAME[S.league] || S.league) + ' · '}Yesterday's record</div>
     <div class="small" style="text-align:center;margin-bottom:10px">${new Date(Date.now() - 86400e3).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}${S.league !== 'ALL' ? ` · ${esc(LEAGUE_NAME[S.league] || S.league)}` : ''}</div>
     <div class="card">${line('Player picks', R.props)}${line('Game picks', R.games)}</div>
     ${Object.keys(R.byLg).length > 1 ? `<h3>By sport</h3><div class="card">${Object.entries(R.byLg).map(([lg, x]) => line(esc(LEAGUE_NAME[lg] || lg), x)).join('')}</div>` : ''}

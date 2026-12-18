@@ -441,3 +441,6 @@ html, body { overflow-x: clip; }
 .rcrow:last-child { border-bottom: 0; }
 .rcrow span:first-child { flex: 1; min-width: 0; }
 dialog.recap[open] { animation: rise .45s cubic-bezier(.2,.9,.25,1.15); }
+.lock.waiting { cursor: default; }
+.lock.waiting .lockface.static { position: relative; inset: auto; min-height: 112px; text-align: center; border-style: dashed; border-color: rgba(255,194,75,.55); box-shadow: none; }
+.lock.waiting .lockicon { animation: none; }
