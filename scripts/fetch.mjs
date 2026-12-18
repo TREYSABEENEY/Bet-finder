@@ -1052,6 +1052,10 @@ try {
       for (const [id, k] of Object.entries(picks)) {
         if (!ids.has(k.gameId) || k.result || k.close?.t !== t || k.close?.prob == null) continue;
         if ((k.sig || []).some((x) => x === 'questionable' || x === 'weatherOver')) continue; // never lock a pick that injury or weather news works against
+        // Never lock an old line: the pick's line must still be the one posted now, DraftKings must sit within a point of it,
+        // and the chance must be believable (a big stretch from DraftKings' line makes the estimate shaky).
+        const cur = props.find((q) => q.gameId === k.gameId && q.athleteId === k.athleteId && q.stat === k.stat && !q.stale);
+        if (!cur || cur.line !== k.line || Math.abs((k.close.dkLine ?? k.line) - k.line) > 1 || k.close.prob > 0.78) continue;
         if (!best || k.close.prob > best[1].close.prob) best = [id, k];
       }
     }
