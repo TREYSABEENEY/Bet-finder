@@ -1789,16 +1789,34 @@ function confetti(n = 90) {
   document.body.appendChild(box);
   setTimeout(() => box.remove(), 3200);
 }
-// Once a day: if the app's picks had a winning day yesterday, celebrate it on the Games screen.
+// Daily record pop-up: the first time you open the app each day, yesterday's results (win or lose).
+function recapData(yd) {
+  const props = (D.record?.recent || []).filter((k) => new Date(k.start).toLocaleDateString('en-CA') === yd && inLeague(k));
+  const games = (D.record?.games?.recent || []).filter((k) => new Date(k.start).toLocaleDateString('en-CA') === yd && inLeague(k) && !/Coin flip|Toss-up/.test(k.label || ''));
+  const wl = (l) => ({ w: l.filter((k) => k.outcome === 'win').length, l: l.filter((k) => k.outcome === 'loss').length });
+  const byLg = {}; for (const k of [...props, ...games]) { const o = (byLg[k.league] ||= { w: 0, l: 0 }); if (k.outcome === 'win') o.w++; else if (k.outcome === 'loss') o.l++; }
+  const hits = props.filter((k) => k.outcome === 'win').sort((a, b) => (b.value - b.line) / Math.max(1, b.line) - (a.value - a.line) / Math.max(1, a.line)).slice(0, 3);
+  return { props: wl(props), games: wl(games), byLg, hits, n: props.length + games.length };
+}
 function celebrate() {
-  if (!D?.record?.recent || S.tab !== 'games' || route().game) return;
+  if (!D?.record || S.tab !== 'games' || route().game || document.querySelector('dialog[open]')) return;
   const yd = new Date(Date.now() - 86400e3).toLocaleDateString('en-CA');
-  if (localStorage.getItem('bf.party') === yd) return;
-  const yrec = D.record.recent.filter((k) => new Date(k.start).toLocaleDateString('en-CA') === yd && inLeague(k));
-  const w = yrec.filter((k) => k.outcome === 'win').length, l = yrec.filter((k) => k.outcome === 'loss').length;
-  if (w < 3 || w <= l) return;
-  localStorage.setItem('bf.party', yd);
-  setTimeout(() => { confetti(); buzz([20, 60, 20]); alertSoft(`🎉 ${w} picks hit yesterday (${w}-${l})`); }, 500);
+  if (localStorage.getItem('bf.recap') === yd) return;
+  const R = recapData(yd); if (!R.n) return;
+  localStorage.setItem('bf.recap', yd);
+  const pctOf = (x) => (x.w + x.l ? Math.round((x.w / (x.w + x.l)) * 100) : 0);
+  const good = (x) => x.w + x.l && x.w / (x.w + x.l) >= 0.542;
+  const line = (label, x) => x.w + x.l ? `<div class="rcrow"><span>${label}</span><b class="${good(x) ? 'green' : 'red'}">${good(x) ? '✓' : '✗'} ${x.w}-${x.l}</b><span class="small">${pctOf(x)}%</span></div>` : '';
+  const win = (R.props.w + R.games.w) > (R.props.l + R.games.l);
+  let dlg = $('#recap'); if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'recap'; dlg.className = 'sheet recap'; document.body.appendChild(dlg); dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('[data-rclose]')) dlg.close(); if (e.target.closest('[data-rlog]')) { dlg.close(); S.tab = 'log'; saveSettings(); animNext = true; render(); scrollTo(0, 0); } }); }
+  dlg.innerHTML = `<div class="grab"></div><div class="rchead">${win ? '🎉' : '📊'} Yesterday's record</div>
+    <div class="small" style="text-align:center;margin-bottom:10px">${new Date(Date.now() - 86400e3).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}${S.league !== 'ALL' ? ` · ${esc(LEAGUE_NAME[S.league] || S.league)}` : ''}</div>
+    <div class="card">${line('Player picks', R.props)}${line('Game picks', R.games)}</div>
+    ${Object.keys(R.byLg).length > 1 ? `<h3>By sport</h3><div class="card">${Object.entries(R.byLg).map(([lg, x]) => line(esc(LEAGUE_NAME[lg] || lg), x)).join('')}</div>` : ''}
+    ${R.hits.length ? `<h3>Best hits</h3><div class="card">${R.hits.map((k) => `<div class="rcrow"><span>✓ ${esc(k.player)} ${k.side === 'Over' ? 'MORE' : 'LESS'} ${k.line} ${esc(k.stat)}</span><b class="green">${k.value ?? ''}</b></div>`).join('')}</div>` : ''}
+    <div class="small" style="margin:8px 2px">${win ? 'Winning day. Keep the units steady.' : 'Losing day. It happens; the long-run record is what counts, so keep unit sizes the same.'}</div>
+    <div class="row" style="gap:8px;margin-top:6px"><button class="primary" data-rlog style="flex:1">Full record</button><button class="ghost" data-rclose style="flex:1">Close</button></div>`;
+  setTimeout(() => { if (document.querySelector('dialog[open]')) return; dlg.showModal(); if (win) { confetti(); buzz([20, 60, 20]); } }, 600);
 }
 // Pull down from the top to refresh.
 (() => {

@@ -33,6 +33,15 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     if (/undefined|NaN|\[object Object\]/.test(t)) bad(`${where}: shows "${(t.match(/.{0,40}(undefined|NaN|\[object Object\]).{0,40}/) || [''])[0]}"`);
   };
 
+  // ---- daily record pop-up: shows on first open, then closes ----
+  await pg.waitForTimeout(1200);
+  if (await pg.locator('#recap[open]').count()) {
+    const t = (await pg.locator('#recap').innerText()).replace(/\s+/g, ' ');
+    note(`Daily record pop-up: ${t.slice(0, 160)}`);
+    if (/undefined|NaN/.test(t)) bad('daily record pop-up shows undefined/NaN');
+    await pg.locator('#recap [data-rclose]').click(); await pg.waitForTimeout(300);
+    if (await pg.locator('#recap[open]').count()) bad('daily record pop-up did not close');
+  } else note('Daily record pop-up: not shown (no graded picks yesterday?)');
   // ---- data checks ----
   const data = await pg.evaluate(() => {
     const now = Date.now();

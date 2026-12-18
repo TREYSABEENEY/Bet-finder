@@ -436,3 +436,8 @@ body.light .warncard { background: #fff7e6; }
 .tbar b { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; border-radius: 1px; }
 html, body { overflow-x: clip; }
 .tag.slean { background: rgba(255,255,255,.07); color: #c9ced8; border: 1px dashed rgba(255,255,255,.3); }
+.recap .rchead { text-align: center; font-size: 22px; font-weight: 900; margin: 4px 0 2px; }
+.rcrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.rcrow:last-child { border-bottom: 0; }
+.rcrow span:first-child { flex: 1; min-width: 0; }
+dialog.recap[open] { animation: rise .45s cubic-bezier(.2,.9,.25,1.15); }
