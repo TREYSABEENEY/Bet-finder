@@ -18,6 +18,5 @@ jobs:
       # Branch build: fresh data with this branch's code, no Odds API key (no credits), no alerts.
       - run: node scripts/fetch.mjs 2>&1 | grep -iE "learning|error|fail|App pick record|Game picks|Weather" | head -40
       - run: node scripts/_check.cjs
-      - run: cd site/data && tar czf /tmp/d.tgz . && base64 -w 20000 /tmp/d.tgz | sed 's/^/DUMP /'
       - run: (cd site && python3 -m http.server 8080 >/dev/null 2>&1 &) && sleep 2
-      - run: for i in 1; do echo "=== Bug test run $i ==="; SITE=http://localhost:8080/ node scripts/e2e.cjs 2>&1 | tail -40; done
+      - run: for i in 1 2 3; do echo "=== Bug test run $i ==="; SITE=http://localhost:8080/ node scripts/e2e.cjs 2>&1 | grep -E 'PROBLEM|problem|Pick counts|why lines|Lock' | cut -c1-600; done

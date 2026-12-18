@@ -26,9 +26,9 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     const el = pg.locator(sel).first();
     if (!(await el.count())) { note(`(skip ${where}: nothing to tap)`); return false; }
     await el.scrollIntoViewIfNeeded().catch(() => {});
-    await el.click({ timeout: 5000 }).catch((e) => bad(`${where}: tap failed ${e.message.split('\n')[0]}`));
+    await el.click({ timeout: 5000 }).catch((e) => bad(`${where}: tap failed ${e.message.slice(0, 900)}`));
     await pg.waitForTimeout(250);
-    if (/data-lg|Chips/.test(sel)) { await pg.waitForTimeout(800); await closeRecap(); }
+    if (/data-lg|Chips|data-tab/.test(sel)) { await pg.waitForTimeout(800); await closeRecap(); } // the per-sport record pop-up can open just after a tab change
     return true;
   };
   const empty = async (where) => {
