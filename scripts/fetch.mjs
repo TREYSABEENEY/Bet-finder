@@ -643,6 +643,12 @@ for (const [k, list] of byPlayer) {
   for (const p of list) { p.role = key ? 'key' : 'bench'; p.importance = Math.round(score * 10) / 10; }
 }
 
+// ---------------- Stadium weather (outdoor football only), before picks are made so weather counts in them ----------------
+const FACTORS_F = path.join(DATA, 'cache', 'factors.json');
+const factorsCache = readJSON(FACTORS_F, {});
+factorsCache.geo ||= {}; factorsCache.games ||= {}; factorsCache.days ||= {};
+try { await addWeather(games, factorsCache); } catch (e) { console.log('Weather failed:', e.message); }
+
 // ---------------- Self-learning: refit once a day from the graded history, then adjust today's chances ----------------
 if (!learnModel || learnModel.v !== 2 || learnModel.day !== dayKey || (learnModel.graded < 50 && Object.keys(learnArchive).length >= 50)) {
   learnModel = { ...fitLearning(Object.values(learnArchive), now), day: dayKey, v: 2 };
@@ -932,15 +938,12 @@ families.push({ name: 'Betting splits rows read', ok: splits.rows.length > 0, st
 
 // ---------------- Game factors: NFL stadium weather, NBA/NFL referee tendencies ----------------
 {
-  const ff = path.join(DATA, 'cache', 'factors.json');
-  const fc = readJSON(ff, {});
-  fc.geo ||= {}; fc.games ||= {}; fc.days ||= {};
+  const ff = FACTORS_F, fc = factorsCache; // weather was added earlier, before picks
   try {
-    await addWeather(games, fc);
     const hist = {};
     for (const lg of ['NBA', 'NFL']) if (leagues.includes(lg)) hist[lg] = await updateRefHistory(lg, fc);
     await addRefs(games, fc);
-    console.log(`Weather: ${games.filter((g) => g.wx).length} outdoor football games | referees assigned: ${games.filter((g) => g.refInfo).length} games | referee history: ${JSON.stringify(hist)}`);
+    console.log(`Weather: ${games.filter((g) => g.wx).length} outdoor football games (${games.filter((g) => g.wx?.impact).length} with bad weather; ${games.filter((g) => g.roof).length} retractable roofs skipped) | referees assigned: ${games.filter((g) => g.refInfo).length} games | referee history: ${JSON.stringify(hist)}`);
   } catch (e) { console.log('Game factors failed:', e.message); }
   writeJSON(ff, fc);
 }

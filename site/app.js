@@ -207,7 +207,7 @@ function propTags(p, e) {
     if ((isHome && g.homeB2B) || (!isHome && g.awayB2B)) t.push('<span class="tag warn">Back-to-back (tired legs)</span>');
     if ((isHome && g.awayB2B) || (!isHome && g.homeB2B)) t.push('<span class="tag good">Opponent on back-to-back</span>');
     if (g.wx?.impact && /pass|rec|kick|fg|xp/.test(p.stat)) t.push(`<span class="tag ${e?.side === 'Under' ? 'good' : 'warn'}">${esc(g.wx.notes[0] || 'Bad weather')}</span>`);
-    else if (g.weather && !g.indoor) t.push(`<span class="tag info">${esc(g.weather.text)} ${g.weather.temp ?? ''}°</span>`);
+    else if (g.weather && g.indoor === false && !g.roof) t.push(`<span class="tag info">${esc(g.weather.text)} ${g.weather.temp ?? ''}°</span>`);
     if (g.refInfo?.crew?.n >= 15 && Math.abs(g.refInfo.crew.vsLine) >= 3) t.push(`<span class="tag">Refs lean ${g.refInfo.crew.vsLine > 0 ? 'over' : 'under'} (${g.refInfo.crew.vsLine > 0 ? '+' : ''}${g.refInfo.crew.vsLine} pts vs total, ${g.refInfo.crew.n} games)</span>`);
     if (g.lines?.total) t.push(`<span class="tag">Game total ${g.lines.total}</span>`);
     if (g.lines?.spread != null && Math.abs(g.lines.spread) >= 10) t.push('<span class="tag warn">Possible blowout (starters may sit late)</span>');
@@ -908,7 +908,7 @@ function gameCard(g) {
     ${(g.splits || []).length ? splitBlock(g, g.league === 'NFL' ? 'Spread' : 'Moneyline', true) : ''}
     <div class="evfoot">
       <span class="small">${props.filter(available).length ? `${props.filter(available).length} player props` : COLLEGE.has(g.league) ? 'Game picks only' : 'Player props not posted yet'}</span>
-      <span class="evtags">${sig ? `<span class="tag info">${sig} money</span>` : ''}${!live && (g.awayB2B || g.homeB2B) ? '<span class="tag warn">B2B</span>' : ''}${g.weather && !g.indoor ? `<span class="tag info">${esc(g.weather.text)}</span>` : ''}</span>
+      <span class="evtags">${sig ? `<span class="tag info">${sig} money</span>` : ''}${!live && (g.awayB2B || g.homeB2B) ? '<span class="tag warn">B2B</span>' : ''}${g.weather && g.indoor === false && !g.roof ? `<span class="tag info">${esc(g.weather.text)}</span>` : ''}</span>
     </div>
   </a>`;
 }
@@ -1163,7 +1163,7 @@ function teamCompare(g) {
     h += `<tr><td>${esc(l)}</td><td class="num">${esc(va)}</td><td class="num">${esc(vb)}</td></tr>`;
   }
   h += '</table></div>';
-  if (g.weather && !g.indoor) h += `<div class="card"><b>Weather</b><div class="small">${esc(g.weather.text)} ${g.weather.temp ?? ''}° at ${esc(g.venue || '')}</div></div>`;
+  if (g.weather && g.indoor === false && !g.roof) h += `<div class="card"><b>Weather</b><div class="small">${esc(g.weather.text)} ${g.weather.temp ?? ''}° at ${esc(g.venue || '')}</div></div>`;
   for (const t of [a, b]) {
     if (!t.leaders?.length) continue;
     h += `<h3>${esc(t.name)} leaders</h3><div class="card"><table>${t.leaders.map((l) => `<tr><td>${esc(l.label)}</td><td>${esc(l.player)}</td><td class="num">${esc(l.value)}</td></tr>`).join('')}</table></div>`;
