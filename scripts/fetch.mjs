@@ -1054,9 +1054,14 @@ try {
         if ((k.sig || []).some((x) => x === 'questionable' || x === 'weatherOver')) continue; // never lock a pick that injury or weather news works against
         if (!best || k.close.prob > best[1].close.prob) best = [id, k];
       }
-    } else {
+    }
+    if (!PROP_SPORTS.has(sp)) {
       const withLines = slateGames.filter((g) => g.lines && (g.lines.homeML != null || g.lines.total != null)).length;
       ready = withLines >= Math.ceil(slateGames.length * 0.9);
+    }
+    // College and soccer use game picks. A props sport falls back to its best game pick when no player prop is
+    // priced (NFL props are often unpriced on the free feed), so the lock never goes missing.
+    if (!best) {
       for (const [id, k] of Object.entries(gamePicks)) {
         if (!ids.has(k.gameId) || k.result || k.t !== t || !['Strong favorite', 'Lean'].includes(k.label)) continue;
         if (!best || k.prob > best[1].prob) best = [id, k];
@@ -1071,7 +1076,7 @@ try {
     if (cid && ((ready && st.n >= 4 && mins <= EARLIEST) || mins <= DEADLINE)) {
       const k = best[1];
       const g = games.find((x) => x.id === k.gameId);
-      locks.list[key] = PROP_SPORTS.has(sp)
+      locks.list[key] = picks[cid]
         ? { sport: sp, slate, kind: 'prop', id: cid, pid: `${k.league}|${k.athleteId}|${k.stat}`, league: k.league, gameId: k.gameId, game: g ? `${g.away.abbr} @ ${g.home.abbr}` : '', player: k.player, team: k.team, stat: k.statLabel, side: k.side, line: k.line, prob: k.close.prob, start: k.start, at: t, why: ready ? 'all data in' : 'deadline' }
         : { sport: sp, slate, kind: 'game', id: cid, league: k.league, gameId: k.gameId, game: k.game, market: k.market, side: k.side, key: k.key, pt: k.pt, label: k.label, prob: k.prob, start: k.start, at: t, why: ready ? 'all data in' : 'deadline' };
       console.log(`Lock of the Day ${sp} ${slate}: ${JSON.stringify(locks.list[key]).slice(0, 220)}`);
