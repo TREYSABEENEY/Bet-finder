@@ -4,19 +4,11 @@ on: workflow_dispatch
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - uses: actions/cache/restore@v4
-        with:
-          path: data
-          key: betdata-none
-          restore-keys: betdata-
       - run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
-      # Branch build: fresh data with this branch's code, no Odds API key (no credits), no alerts.
-      - run: node scripts/fetch.mjs 2>&1 | grep -iE "learning|error|fail|App pick record|Game picks" | head -40
-      - run: node -e "const d=require('./site/data/latest.json');const L=d.learn;console.log(JSON.stringify({calOn:L.calOn,sigOn:L.sigOn,cal:L.cal,weights:L.weights,check:L.check,sinceOn:L.sinceOn,propsAdjusted:L.propsAdjusted}));const ad=d.props.filter(p=>p.learn);console.log('props adjusted',ad.length,'of',d.props.length);console.log(JSON.stringify(ad.slice(0,5).map(p=>[p.player,p.stat,p.fairOver,p.learn,p.injury&&p.injury.status])))"
-      - run: (cd site && python3 -m http.server 8080 >/dev/null 2>&1 &) && sleep 2
-      - run: for i in 1 2 3; do echo "=== Bug test run $i ==="; SITE=http://localhost:8080/ node scripts/e2e.cjs 2>&1 | tail -40; done
+      - run: node scripts/probe.mjs
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
