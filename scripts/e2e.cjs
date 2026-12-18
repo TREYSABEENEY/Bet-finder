@@ -148,8 +148,11 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
 
   // ---- Lock of the Day flips open; top pick glows on its game card ----
   await tap('#tabs [data-tab="games"]', 'games');
-  if (await pg.locator('.lock').count()) {
-    await pg.locator('.lock').first().click(); await pg.waitForTimeout(900);
+  note(`Locks: ${await pg.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(D.locks?.today || {}).map(([k, v]) => [k, v.lock ? 'locked' : 'waiting']))))} | waiting cards ${await pg.locator('.lock.waiting').count()} | record ${await pg.evaluate(() => JSON.stringify(D.locks?.record?.all || null))}`);
+  if (!(await pg.evaluate(() => !!D.locks?.record))) bad('Lock of the Day data missing');
+  await tap('#tabs [data-tab="log"]', 'my bets'); if (!(await pg.locator('h3', { hasText: 'Lock of the Day record' }).count())) bad('My Bets is missing the Lock of the Day record'); await tap('#tabs [data-tab="games"]', 'games');
+  if (await pg.locator('.lock[data-lock]').count()) {
+    await pg.locator('.lock[data-lock]').first().click(); await pg.waitForTimeout(900);
     if (!(await pg.locator('.lock.flipped').count())) bad('Lock of the Day did not flip open');
     await empty('lock of the day');
     note(`Lock of the Day: ${(await pg.locator('.lockface.back').innerText()).replace(/\s+/g, ' ').slice(0, 90)} | top-pick game cards: ${await pg.locator('.ev.topg').count()} | flame tags: ${await pg.locator('.tag.flame').count()}`);

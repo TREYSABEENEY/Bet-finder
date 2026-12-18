@@ -1015,6 +1015,90 @@ writeJSON(GP_F, gamePicks);
 writeJSON(path.join(OUT, 'game-picks.json'), gamePicks);
 record.games = gameRecord;
 
+// ---------------- Lock of the Day: one per sport, chosen here so everyone sees the same one ----------------
+// It waits until every game on the sport's slate has its data (priced props, or lines for college and soccer)
+// and the top pick has held for 4 straight updates (~20 min), no earlier than 4 hours before the first game.
+// If that never settles, it locks 45 minutes before the first game regardless. Once locked it never changes.
+// Every lock is graded and kept forever for the Lock of the Day record.
+let lockOut = { today: {}, record: null };
+try {
+  const LK_F = path.join(DATA, 'locks.json');
+  let locks = readJSON(LK_F, null);
+  if (!locks) {
+    try { const r = await fetch('https://treysabeeney.github.io/Bet-finder/data/locks.json', { signal: AbortSignal.timeout(15000) }); locks = r.ok ? await r.json() : null; } catch { locks = null; }
+    locks ||= { state: {}, list: {} };
+  }
+  const ptDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+  const LOCK_SPORTS = { NBA: ['NBA'], NFL: ['NFL'], NHL: ['NHL'], NCAAB: ['NCAAB'], NCAAF: ['NCAAF'], SOCCER: ['EPL', 'LALIGA', 'UCL'] };
+  const PROP_SPORTS = new Set(['NBA', 'NFL', 'NHL']);
+  const EARLIEST = 240, DEADLINE = 45;
+  for (const [sp, lgs] of Object.entries(LOCK_SPORTS)) {
+    const sg = games.filter((g) => lgs.includes(g.league));
+    const pre = sg.filter((g) => g.state === 'pre' && new Date(g.start) > now);
+    if (!pre.length) continue;
+    const slate = pre.map((g) => ptDay(g.start)).sort()[0];
+    const key = `${sp}|${slate}`;
+    if (locks.list[key]) { lockOut.today[sp] = { lock: { key, ...locks.list[key] } }; continue; }
+    const slateGames = sg.filter((g) => ptDay(g.start) === slate);
+    const first = Math.min(...slateGames.map((g) => +new Date(g.start)));
+    if (+now >= first) continue; // the slate already started before a lock was set: skip it
+    const ids = new Set(slateGames.map((g) => g.id));
+    let ready, best = null;
+    if (PROP_SPORTS.has(sp)) {
+      const priced = (g) => props.filter((p) => p.gameId === g.id && p.fairOver != null && !p.stale).length;
+      ready = slateGames.every((g) => priced(g) >= 3);
+      for (const [id, k] of Object.entries(picks)) {
+        if (!ids.has(k.gameId) || k.result || k.close?.t !== t || k.close?.prob == null) continue;
+        if (!best || k.close.prob > best[1].close.prob) best = [id, k];
+      }
+    } else {
+      const withLines = slateGames.filter((g) => g.lines && (g.lines.homeML != null || g.lines.total != null)).length;
+      ready = withLines >= Math.ceil(slateGames.length * 0.9);
+      for (const [id, k] of Object.entries(gamePicks)) {
+        if (!ids.has(k.gameId) || k.result || k.t !== t || !['Strong favorite', 'Lean'].includes(k.label)) continue;
+        if (!best || k.prob > best[1].prob) best = [id, k];
+      }
+    }
+    const st = locks.state[sp]?.slate === slate ? locks.state[sp] : { slate, cand: null, n: 0 };
+    const cid = best?.[0] || null;
+    st.n = cid && cid === st.cand ? st.n + 1 : cid ? 1 : 0; st.cand = cid;
+    const mins = (first - now) / 60000;
+    st.ready = ready; st.from = new Date(first - EARLIEST * 60000).toISOString(); st.locksBy = new Date(first - DEADLINE * 60000).toISOString(); st.first = new Date(first).toISOString();
+    locks.state[sp] = st;
+    if (cid && ((ready && st.n >= 4 && mins <= EARLIEST) || mins <= DEADLINE)) {
+      const k = best[1];
+      const g = games.find((x) => x.id === k.gameId);
+      locks.list[key] = PROP_SPORTS.has(sp)
+        ? { sport: sp, slate, kind: 'prop', id: cid, pid: `${k.league}|${k.athleteId}|${k.stat}`, league: k.league, gameId: k.gameId, game: g ? `${g.away.abbr} @ ${g.home.abbr}` : '', player: k.player, team: k.team, stat: k.statLabel, side: k.side, line: k.line, prob: k.close.prob, start: k.start, at: t, why: ready ? 'all data in' : 'deadline' }
+        : { sport: sp, slate, kind: 'game', id: cid, league: k.league, gameId: k.gameId, game: k.game, market: k.market, side: k.side, key: k.key, pt: k.pt, label: k.label, prob: k.prob, start: k.start, at: t, why: ready ? 'all data in' : 'deadline' };
+      console.log(`Lock of the Day ${sp} ${slate}: ${JSON.stringify(locks.list[key]).slice(0, 220)}`);
+      lockOut.today[sp] = { lock: { key, ...locks.list[key] } };
+    } else lockOut.today[sp] = { pending: { slate, from: st.from, locksBy: st.locksBy, first: st.first, ready, steady: st.n } };
+  }
+  // Grade locks after the games.
+  for (const L of Object.values(locks.list)) {
+    if (L.result) continue;
+    if (L.kind === 'prop') {
+      const k = picks[L.id];
+      if (k?.result) L.result = { outcome: k.result.outcome, value: k.result.value ?? null };
+      else if (now - new Date(L.start) > 3 * 24 * HOUR) L.result = { outcome: 'void' };
+    } else {
+      const g = games.find((x) => x.id === L.gameId);
+      const hs = Number(g?.home?.score), as = Number(g?.away?.score);
+      if (g && g.state === 'post' && Number.isFinite(hs) && Number.isFinite(as)) {
+        const d = L.market === 'Total' ? (hs + as - L.pt) * (L.key === 'over' ? 1 : -1) : L.market === 'Spread' ? (L.key === 'home' ? hs - as : as - hs) + L.pt : L.key === 'home' ? hs - as : as - hs;
+        L.result = { outcome: d > 0 ? 'win' : d < 0 ? 'loss' : 'push', value: `${as}-${hs}` };
+      } else if (now - new Date(L.start) > 4 * 24 * HOUR) L.result = { outcome: 'void' };
+    }
+  }
+  const all = Object.entries(locks.list).map(([key, L]) => ({ key, ...L }));
+  const tl = (list) => { const d = list.filter((L) => L.result && ['win', 'loss', 'push'].includes(L.result.outcome)); const w = d.filter((L) => L.result.outcome === 'win').length, l = d.filter((L) => L.result.outcome === 'loss').length; return { w, l, p: d.length - w - l, pending: list.filter((L) => !L.result).length }; };
+  lockOut.record = { all: tl(all), bySport: Object.fromEntries(Object.keys(LOCK_SPORTS).map((sp) => [sp, tl(all.filter((L) => L.sport === sp))])), recent: all.sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 60) };
+  writeJSON(LK_F, locks);
+  writeJSON(path.join(OUT, 'locks.json'), locks);
+  console.log(`Locks: ${JSON.stringify(Object.fromEntries(Object.entries(lockOut.today).map(([sp, v]) => [sp, v.lock ? 'locked' : `waiting (ready ${v.pending.ready}, steady ${v.pending.steady})`])))} | record ${JSON.stringify(lockOut.record.all)}`);
+} catch (e) { console.log('Lock of the Day failed:', e.message); }
+
 // ---------------- More bets: team totals, halves/quarters/periods, scorers ----------------
 // Two-sided markets: fair chance with DraftKings' cut removed. Team totals also get the app's lean from last-10 scoring.
 // One-sided markets: estimated chance (price minus a typical 7% one-way cut) next to how often the player did it lately.
@@ -1066,6 +1150,7 @@ record.games = gameRecord;
 
 const latest = {
   updated: t,
+  locks: lockOut,
   leagues,
   sources: families,
   oddsApiCreditsLeft: state.creditsLeft ?? null,
