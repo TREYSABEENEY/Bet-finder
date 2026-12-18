@@ -23,7 +23,8 @@ export function buildAlerts({ odds, props, games, history, now, BE }) {
     if (!g || g.state !== 'pre' || !soon(g.start) || p.role !== 'key' || p.stale || !p.pp || p.fairOver == null) continue;
     if (p.injury && /out|doubtful|suspend/i.test(p.injury.status || '')) continue;
     if (p.goalie && !p.goalie.starter) continue;
-    const side = p.fairOver >= 0.5 ? 'Over' : 'Under', prob = side === 'Over' ? p.fairOver : 1 - p.fairOver;
+    const side = p.fairOver >= 0.5 ? 'Over' : 'Under';
+    const prob = (side === 'Over' ? p.fairOver : 1 - p.fairOver) + (p.learn?.[side.toLowerCase()]?.adj || 0); // same chance the app shows
     if (prob - BE < 0.05 || prob > 0.75) continue;
     out.push({ key: `pick|${p.gameId}|${p.athleteId}|${p.stat}|${side}|${p.line}`, rank: prob - BE, text: `Pick: ${p.player} ${side === 'Over' ? 'More' : 'Less'} ${p.line} ${p.statLabel} (${Math.round(prob * 100)}%)` });
   }

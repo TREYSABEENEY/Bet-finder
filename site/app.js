@@ -290,7 +290,8 @@ function propCard(p) {
       <div><div class="big ${e.edge > 0 ? 'green' : 'red'}">${pct(e.prob, 1)}</div><div class="small">fair chance</div></div>
       <div><div class="big ${e.edge > 0 ? 'green' : 'red'}">${e.edge > 0 ? '+' : ''}${(e.edge * 100).toFixed(1)}%</div><div class="small">edge vs ${S.breakeven}%</div></div>
       ${u ? `<div><div class="big">${u}u</div><div class="small">≈ $${(u * unit$).toFixed(2)}</div></div>` : ''}
-    </div>${e.learned && Math.abs(e.learned.adj) >= 0.002 ? `<div class="small" style="margin-top:4px">Market says ${pct(e.raw, 1)}. Learned from past picks: ${e.learned.adj > 0 ? '+' : ''}${(e.learned.adj * 100).toFixed(1)}%${e.learned.why?.length ? ` (${esc(e.learned.why.join(', '))})` : ''}</div>` : ''}` : ''}
+    </div>${e.learned && Math.abs(e.learned.adj) >= 0.002 ? `<div class="small" style="margin-top:4px">Market says ${pct(e.raw, 1)}. Adjusted from past results and research: ${e.learned.adj > 0 ? '+' : ''}${(e.learned.adj * 100).toFixed(1)}%${e.learned.why?.length ? ` (${esc(e.learned.why.join(', '))})` : ''}</div>` : ''}` : ''}
+    ${e && e.edge > 0 && whyLine(p) ? `<div class="why" style="margin-top:6px">${esc(whyLine(p))}</div>` : ''}
     ${hitGrid(p)}
     ${bars(p)}
     ${splitsBlock(p)}
@@ -464,22 +465,29 @@ function pickBtn(p, side, e) {
   const lean = e && e.side === side && e.edge <= 0 && prob != null && prob > 0.5;
   return `<button class="ob ${sel ? 'sel' : ''} ${best ? 'best' : lean ? 'lean' : ''}" data-pick="${esc(pid(p))}" data-side="${side}" data-k="${esc(pid(p))}|${side}"><small>${side === 'Over' ? 'More' : 'Less'}</small><b>${prob == null ? '–' : pct(prob)}</b></button>`;
 }
-// One plain-English reason for a pick, from data we already have.
+// "Why this pick": the main reasons in plain words, most important first (injury and weather news lead).
 function whyLine(p) {
   const e = edgeOf(p); if (!e) return '';
   const over = e.side === 'Over', parts = [];
+  const g = gameById(p.gameId);
+  const st = p.injury?.status || '';
+  if (/questionable|day-to-day|game.time|gtd/i.test(st)) parts.push(`⚠ ${st}: may sit or play limited${over ? ' (counted against More)' : ''}`);
+  else if (/probable/i.test(st)) parts.push(`${st}, expected to play`);
+  if (g?.wx?.impact && /pass|rec|kick|fg|xp/.test(p.stat)) parts.push(`${g.wx.notes?.[0] || 'Bad weather'}: ${over ? 'hurts' : 'helps'} this pick`);
+  const w = (p.without || []).find((x) => x.wo.n >= 3 && (over ? x.wo.avg > x.w.avg * 1.1 : x.wo.avg < x.w.avg * 0.9)); if (w) parts.push(`${w.name} out (avg ${w.wo.avg} without him vs ${w.w.avg} with)`);
   const vals = p.hits?.last10 || [];
   if (vals.length >= 5) { const k = vals.filter((v) => (over ? v > e.line : v < e.line)).length; if (k / vals.length >= 0.6) parts.push(`${over ? 'over' : 'under'} in ${k} of last ${vals.length}`); }
-  if (p.dk.openLine != null && p.dk.openLine !== p.dk.line && (p.dk.line > p.dk.openLine) === over) parts.push(`DK line moved ${p.dk.openLine} → ${p.dk.line}`);
   const v = p.hits; if (v?.vsOppN >= 3) { const k = over ? v.vsOppHit : v.vsOppN - v.vsOppHit; if (k / v.vsOppN >= 0.67) parts.push(`${k}/${v.vsOppN} vs ${p.opp}`); }
-  const w = (p.without || []).find((x) => x.wo.n >= 3 && (over ? x.wo.avg > x.w.avg * 1.1 : x.wo.avg < x.w.avg * 0.9)); if (w) parts.push(`${w.name} out (avg ${w.wo.avg} without him)`);
+  if (p.dk.openLine != null && p.dk.openLine !== p.dk.line && (p.dk.line > p.dk.openLine) === over) parts.push(`DK line moved ${p.dk.openLine} → ${p.dk.line}`);
   if (p.market?.books?.length >= 2) {
     const ok = p.market.books.filter((b) => (over ? b.fair : 1 - b.fair) >= S.breakeven / 100).length;
     if (ok === p.market.books.length) parts.push(`${ok} other books agree`);
   }
   if (p.est) parts.push('estimate (one-way price)');
-  if (e.learned && Math.abs(e.learned.adj) >= 0.005) parts.push(`learned ${e.learned.adj > 0 ? '+' : ''}${(e.learned.adj * 100).toFixed(1)}%`);
-  return parts.length ? parts.slice(0, 3).join(' · ') : '';
+  if (e.learned && Math.abs(e.learned.adj) >= 0.005) parts.push(`past results ${e.learned.adj > 0 ? '+' : ''}${(e.learned.adj * 100).toFixed(1)}%`);
+  // Always say something: the price itself is the main reason.
+  if (!parts.length || (parts.length === 1 && /^⚠/.test(parts[0]))) parts.push(`DraftKings prices it ${pct(e.raw)}${e.edge > 0 ? `, above the ${S.breakeven}% break-even` : ''}`);
+  return parts.slice(0, 4).join(' · ');
 }
 // "Getting smarter": what the app has learned from grading its own picks.
 function learnCard() {
@@ -488,15 +496,18 @@ function learnCard() {
   const need = Math.max(0, L.minGraded - L.graded);
   const bar = Math.min(100, Math.round((L.graded / L.minGraded) * 100));
   let h = `<h3>Getting smarter</h3><div class="card learn">`;
-  h += `<div class="small">Every pick the app makes is saved with the reasons behind it, graded after the game, and checked against the closing line. Once a day it re-learns which reasons actually win and adjusts its chances a little. It shrinks small samples toward "no effect", caps each change at 3 points, and switches itself off if the learned chances test worse than the plain market on recent picks.</div>`;
+  h += `<div class="small">Every pick the app makes is saved with the reasons behind it, graded after the game, and checked against the closing line. Once a day it re-learns from the results: it checks whether its chances are honest (are 55% picks really winning 55%?) and which reasons actually win, then adjusts its chances a little. Injury and weather start from published research, not from zero. It shrinks small samples toward the research or "no effect", caps each change at 3 points, and replays recent days (learning only from the days before each one) to prove it helps. Anything that doesn't help switches itself off.</div>`;
   h += `<div class="between" style="margin-top:10px"><b>${L.graded} graded picks</b><span class="tag ${L.active ? 'good' : ''}">${L.active ? 'Learning on' : need ? `On at ${L.minGraded}` : 'Paused'}</span></div>`;
   if (L.withSignals != null && L.withSignals < L.graded) h += `<div class="small">${L.graded - L.withSignals} older picks were graded before reasons were saved, so they only check whether the chances are honest. ${L.withSignals} have full reasons.</div>`;
   if (need) h += `<div class="meter2" style="margin-top:6px"><i class="pub" style="width:${bar}%"></i></div><div class="small">${need} more graded picks until it starts adjusting. Until then it shows plain market chances and just keeps score.</div>`;
   else if (!L.active && L.offReason) h += `<div class="small">Paused: ${esc(L.offReason)}. It keeps learning and re-checks every day.</div>`;
-  if (L.check) h += `<div class="small" style="margin-top:4px">Accuracy test on the newest ${L.check.tested} picks (lower is better): market ${L.check.brierMarket} · learned ${L.check.brierLearned}</div>`;
+  if (L.check?.cal) h += `<div class="small" style="margin-top:4px">Replay test, ${L.check.days} days, ${L.check.tested} picks it hadn't seen: picks it keeps won <b class="green">${pc(L.check.cal.keptWin)}</b> (${L.check.cal.kept}), picks it sets aside won <b class="red">${pc(L.check.cal.droppedWin)}</b> (${L.check.cal.dropped}).${L.calOn ? '' : ' Not a big enough gap yet, so it stays off.'}</div>`;
+  else if (L.check) h += `<div class="small" style="margin-top:4px">Accuracy test on the newest ${L.check.tested} picks (lower is better): market ${L.check.brierMarket} · learned ${L.check.brierLearned}</div>`;
+  if (L.sinceOn?.kept?.n) h += `<div class="small" style="margin-top:4px">Since it switched on: recommended picks ${L.sinceOn.kept.w}-${L.sinceOn.kept.n - L.sinceOn.kept.w} (${pc(L.sinceOn.kept.winPct)})${L.sinceOn.setAside.n ? ` · set aside ${L.sinceOn.setAside.w}-${L.sinceOn.setAside.n - L.sinceOn.setAside.w} (${pc(L.sinceOn.setAside.winPct)})` : ''}</div>`;
+  if (L.calOn && !L.sigOn && L.sigOffReason) h += `<div class="small" style="margin-top:4px">Reason weights: ${esc(L.sigOffReason)}.</div>`;
   if (L.buckets?.length) h += `<div class="small" style="margin-top:10px"><b style="color:var(--text)">Are the chances honest?</b></div><table><tr><th>App said</th><th class="num">Picks</th><th class="num">Avg said</th><th class="num">Actually hit</th></tr>${L.buckets.map((b) => `<tr><td>${esc(b.range)}</td><td class="num">${b.n}</td><td class="num">${pc(b.said)}</td><td class="num ${b.n >= 30 ? (b.hit >= b.said - 0.02 ? 'green' : 'red') : ''}">${pc(b.hit)}</td></tr>`).join('')}</table>`;
-  const sig = (L.signals || []).filter((s) => s.n >= 10);
-  if (sig.length) h += `<div class="small" style="margin-top:10px"><b style="color:var(--text)">What's working</b> (weight = points it adds or takes off a pick's chance)</div><table><tr><th>Signal</th><th class="num">Picks</th><th class="num">Won</th><th class="num">CLV</th><th class="num">Weight</th></tr>${sig.map((s) => `<tr><td>${esc(s.label)}</td><td class="num">${s.n}</td><td class="num">${pc(s.winPct)}</td><td class="num ${s.clv == null ? '' : s.clv > 0 ? 'green' : 'red'}">${s.clv == null ? '–' : (s.clv > 0 ? '+' : '') + (s.clv * 100).toFixed(1)}</td><td class="num ${s.weight > 0 ? 'green' : s.weight < 0 ? 'red' : ''}">${s.weight == null ? (s.n < L.minSignal ? 'too few' : '0') : (s.weight > 0 ? '+' : '') + (s.weight * 100).toFixed(1)}</td></tr>`).join('')}</table>`;
+  const sig = (L.signals || []).filter((s) => s.n >= 10 || s.prior != null);
+  if (sig.length) h += `<div class="small" style="margin-top:10px"><b style="color:var(--text)">What's working</b> (weight = points it adds or takes off a pick's chance)</div><table><tr><th>Signal</th><th class="num">Picks</th><th class="num">Won</th><th class="num">CLV</th><th class="num">Weight</th></tr>${sig.map((s) => `<tr><td>${esc(s.label)}</td><td class="num">${s.n}</td><td class="num">${pc(s.winPct)}</td><td class="num ${s.clv == null ? '' : s.clv > 0 ? 'green' : 'red'}">${s.clv == null ? '–' : (s.clv > 0 ? '+' : '') + (s.clv * 100).toFixed(1)}</td><td class="num ${s.weight > 0 ? 'green' : s.weight < 0 ? 'red' : ''}">${s.weight == null ? (s.n < L.minSignal ? 'too few' : '0') : (s.weight > 0 ? '+' : '') + (s.weight * 100).toFixed(1) + (s.prior != null && s.n < L.minSignal ? ' (research)' : '')}</td></tr>`).join('')}</table>`;
   if (L.active && L.propsAdjusted) h += `<div class="small" style="margin-top:6px">${L.propsAdjusted} of today's props have a learned adjustment. Tap a pick to see it.</div>`;
   return h + '</div>';
 }
@@ -729,7 +740,7 @@ function viewOdds() {
 function oddsFallback() {
   const best = byEdge(starters((D.props || []).filter(inLeague).filter((p) => !p.live))).filter((p) => edgeOf(p).edge > 0);
   if (!best.length) return `<button class="card rowlink" data-goto="best"><b>Nothing to compare right now</b><span class="small">See Best Bets ›</span></button>`;
-  return `<h3>Today's top picks instead</h3><div class="small" style="margin:0 2px 8px">From Best Bets, rated against DraftKings' price with its cut removed.</div>` + rows(best.slice(0, 8), { showGame: true }) + `<button class="card rowlink" data-goto="best"><b>All Best Bets</b><span class="small">Every pick, ranked ›</span></button>`;
+  return `<h3>Today's top picks instead</h3><div class="small" style="margin:0 2px 8px">From Best Bets, rated against DraftKings' price with its cut removed.</div>` + rows(best.slice(0, 8), { showGame: true, why: true }) + `<button class="card rowlink" data-goto="best"><b>All Best Bets</b><span class="small">Every pick, ranked ›</span></button>`;
 }
 // Odds screen from DraftKings' own lines (free, updates every 5 minutes) when the other books weren't pulled today.
 function dkScreen() {
@@ -949,7 +960,21 @@ function viewGames() {
 
 
 // Game picks live in lean.js (shared with the data job so they can be graded).
-function gameLean(g) { return gameLeanCore(g, D.odds?.screen); }
+// The app's game picks, plus who's hurt on each side so the pick can be sanity-checked.
+// Game lines move within seconds of injury news, so injuries are shown as context, not as an extra boost.
+function gameLean(g) {
+  const ls = gameLeanCore(g, D.odds?.screen); if (!ls) return ls;
+  const hurt = (t) => {
+    const list = (D.injuries || []).filter((i) => i.league === g.league && i.team === t.name);
+    const out = list.filter((i) => /^out$|doubtful|suspen|injured reserve/i.test(i.status || '')).map((i) => i.player);
+    const q = list.filter((i) => /questionable|day-to-day|game.time/i.test(i.status || '')).map((i) => i.player);
+    const few = (a) => a.slice(0, 3).join(', ') + (a.length > 3 ? ` +${a.length - 3}` : '');
+    return out.length || q.length ? `${t.abbr}${out.length ? ` out: ${few(out)}` : ''}${q.length ? `${out.length ? ';' : ''} questionable: ${few(q)}` : ''}` : '';
+  };
+  const inj = [hurt(g.away), hurt(g.home)].filter(Boolean);
+  if (inj.length) for (const l of ls) l.ctx = [...(l.ctx || []), `Injuries (already in the line): ${inj.join(' · ')}`];
+  return ls;
+}
 function leanColors(g) {
   const c = {};
   for (const l of gameLean(g) || []) {
@@ -1161,7 +1186,7 @@ function viewBest() {
     // Picks hidden only because they're depth players (bench filter off): say so instead of hiding them silently.
     const benchBest = S.bench ? [] : byEdge((D.props || []).filter(inLeague).filter((p) => !p.live && p.role === 'bench' && available(p))).filter((p) => edgeOf(p).edge > 0);
     const benchNote = benchBest.length ? `<div class="note">${benchBest.length} more pick${benchBest.length > 1 ? 's' : ''} from depth players ${benchBest.length > 1 ? 'are' : 'is'} hidden (${benchBest.slice(0, 3).map((p) => `${esc(p.player)} ${esc(p.statLabel)} ${edgeOf(p).side === 'Over' ? 'More' : 'Less'} ${edgeOf(p).line}, ${pct(edgeOf(p).prob, 1)}`).join('; ')}). Turn on "Show bench players" in ⚙︎ to see them.</div>` : '';
-    if (best.length) h += rows(best.slice(0, 40), { showGame: true }) + benchNote;
+    if (best.length) h += rows(best.slice(0, 40), { showGame: true, why: true }) + benchNote;
     else {
       // No prop clears the bar: still show what the app picks. Its strongest game picks first, then every prop with its lean.
       const strongLean = (D.games || []).filter(inLeague).filter((g) => g.state === 'pre' && g.lines)
@@ -1188,7 +1213,7 @@ function viewBest() {
     const sigs = games.flatMap(moneySignals).sort((a, b) => b.w - a.w);
     h += sigs.map((f) => signalCard(f)).join('') || '<div class="empty">No strong money signals right now.</div>';
   } else {
-    h += rows(best.filter((p) => catOf(p.stat) === bestCat).slice(0, 40), { showGame: true });
+    h += rows(best.filter((p) => catOf(p.stat) === bestCat).slice(0, 40), { showGame: true, why: true });
   }
   return h;
 }
@@ -1532,6 +1557,7 @@ function lockCard() {
     <div class="lockface back">${p ? headshot(p) : ''}<div style="flex:1;min-width:0"><div class="small">🔒 ${esc(lg)} LOCK OF THE DAY${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)} · ${when(g)}` : ''}</div>
       <div class="lockpick">${esc(k.player)} <span class="${k.side === 'Over' ? 'green' : 'red'}">${k.side === 'Over' ? '▲ MORE' : '▼ LESS'} ${k.line}</span> ${esc(k.stat)}</div>
       <div class="small"><b class="green">${pct(k.prob)}</b> chance · +${(k.edge * 100).toFixed(1)}% edge${st && st.n >= 3 && st.side === k.side ? ` · 🔥 ${st.n} straight` : ''}${k.strong ? ' · STRONG' : ''}${g?.state === 'in' ? ' · <span class="amber">game on</span>' : g?.state === 'post' ? ' · game over' : !p || !available(p) ? ' · <span class="amber">no longer on the board</span>' : ''}</div></div>
+      ${p && available(p) && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}
       ${p && available(p) ? `<button class="mini" data-pick="${esc(k.id)}" data-side="${k.side}">${slipSide(k.id) ? '✓ In slip' : '+ Slip'}</button>` : ''}</div>
   </div></div>`;
   }).join('');
