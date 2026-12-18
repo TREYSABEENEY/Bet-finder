@@ -1,0 +1,12 @@
+# Diagnostic: runs scripts/probe.mjs (read-only checks of the public feeds and the published data). Start it by hand.
+name: Market check
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/probe.mjs

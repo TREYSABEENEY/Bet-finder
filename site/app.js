@@ -221,7 +221,7 @@ function bars(p) {
   const vals = [...p.hits.last10].reverse();
   const max = Math.max(...vals, line) || 1;
   return `<div class="bars" title="Last ${vals.length} games, oldest to newest. Green = over ${line}">${vals
-    .map((v) => `<i class="${v > line ? 'hit' : ''}" style="height:${Math.max(4, (v / max) * 100)}%" title="${v}"></i>`).join('')}</div>`;
+    .map((v) => `<i class="${v > line ? 'hit' : ''}" style="height:${Math.max(6, (v / max) * 100)}%" title="${v}"><b>${v}</b></i>`).join('')}</div>`;
 }
 
 // Matchup and teammate splits: compact rows with mini bars (oldest → newest, green = over the line). Context only.
@@ -260,10 +260,14 @@ function hitGrid(p) {
   // Recompute the last-10 rate if you changed the line.
   const l10 = line === p.line ? p.hits.l10 : vals.length ? vals.filter((v) => v > line).length / vals.length : null;
   const c = (x) => (x == null ? '' : x >= 0.6 ? 'green' : x <= 0.4 ? 'red' : '');
+  // "1 of 5" counts next to each rate (side = over the line).
+  const cnt = (list) => list.length ? `${list.filter((v) => v > line).length} of ${list.length} over` : '';
+  const k20 = line === p.line && p.hits.l20 != null && p.hits.n20 ? `${Math.round(p.hits.l20 * p.hits.n20)} of ${p.hits.n20} over` : '';
+  const l5 = line === p.line ? p.hits.l5 : vals.length >= 5 ? vals.slice(0, 5).filter((v) => v > line).length / 5 : null;
   return `<div class="grid3">
-    <div><b class="${c(p.hits.l5)}">${pct(line === p.line ? p.hits.l5 : null)}</b><span class="small">Last 5</span></div>
-    <div><b class="${c(l10)}">${pct(l10)}</b><span class="small">Last 10</span></div>
-    <div><b class="${c(p.hits.l20)}">${pct(line === p.line ? p.hits.l20 : null)}</b><span class="small">Last 20</span></div>
+    <div><b class="${c(l5)}">${pct(l5)}</b><span class="small">Last 5</span><span class="small cnt">${cnt(vals.slice(0, 5))}</span></div>
+    <div><b class="${c(l10)}">${pct(l10)}</b><span class="small">Last 10</span><span class="small cnt">${cnt(vals.slice(0, 10))}</span></div>
+    <div><b class="${c(p.hits.l20)}">${pct(line === p.line ? p.hits.l20 : null)}</b><span class="small">Last 20</span><span class="small cnt">${k20}</span></div>
   </div><div class="small" style="margin-top:4px">10-game average: <b>${p.hits.avg10}</b> vs line ${line}</div>`;
 }
 
@@ -1122,11 +1126,11 @@ function moreBets(g) {
     h += '</table><div class="small" style="margin-top:6px">The app has no model for these yet, so it shows the fair price only (no pick).</div></div>';
   }
   if (M.oneway.length) {
-    h += '<h3>Scorers and specials</h3><div class="note"><span class="tag warn">Estimate</span> DraftKings only prices the Yes side, so the chance is an estimate. "Lately" is how often the player did it in their last games. Use these as leans, not locks.</div>';
+    h += '<h3>Scorers, milestones and specials</h3><div class="note"><span class="tag warn">Estimate</span> DraftKings only prices the Yes side, so the chance is an estimate. "Lately" is how often the player did it in their last games. Use these as leans, not locks.</div>';
     let cur = null;
     for (const x of M.oneway) {
       if (x.market !== cur) { h += `${cur ? '</table></div>' : ''}<div class="card"><b>${esc(x.market)}</b><table><tr><th>Player</th><th class="num">Price</th><th class="num">Chance</th><th class="num">Lately</th></tr>`; cur = x.market; }
-      h += `<tr><td>${esc(x.player)} <span class="small">${esc(x.team || '')}</span>${x.lean ? ' <span class="tag good" style="font-size:10px">✓ Stats like it</span>' : ''}</td><td class="num">${odds(x.price)}</td><td class="num">~${pct(x.est)}</td><td class="num">${x.hit ? `${x.hit.k}/${x.hit.n}` : '–'}</td></tr>`;
+      h += `<tr><td>${esc(x.player)}${x.need != null ? ` <b>${x.need}+</b>` : ''} <span class="small">${esc(x.team || '')}</span>${x.lean ? ' <span class="tag good" style="font-size:10px">✓ Stats like it</span>' : ''}</td><td class="num">${odds(x.price)}</td><td class="num">~${pct(x.est)}</td><td class="num">${x.hit ? `${x.hit.k}/${x.hit.n}` : '–'}</td></tr>`;
     }
     h += '</table></div>';
   }
@@ -1548,7 +1552,7 @@ function lockFace(sp, L) {
 }
 function lockCard() {
   const T = D?.locks?.today || {};
-  const sports = S.league === 'ALL' ? LOCK_ORDER.filter((sp) => T[sp] && !['NCAAB', 'NCAAF'].includes(sp)) : [lockSportOf(S.league)].filter((sp) => T[sp]);
+  const sports = S.league === 'ALL' ? [] : [lockSportOf(S.league)].filter((sp) => T[sp]); // only on the sport's own tab
   const O = opened();
   return sports.map((sp) => {
     const x = T[sp];

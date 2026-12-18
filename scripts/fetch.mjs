@@ -398,7 +398,7 @@ function hitRates(league, athleteId, stat, line, oppAbbr) {
   const vsOpp = [...cur, ...older].filter((x) => x.opp && oppAbbr && x.opp.toUpperCase() === oppAbbr.toUpperCase()).slice(0, 10);
   const avg = (arr) => arr.reduce((s, x) => s + x.v, 0) / arr.length;
   return {
-    l5: rate(vals.slice(0, 5)), l10: rate(vals.slice(0, 10)), l20: rate(vals.slice(0, 20)),
+    l5: rate(vals.slice(0, 5)), l10: rate(vals.slice(0, 10)), l20: rate(vals.slice(0, 20)), n20: Math.min(20, vals.length),
     vsOpp: rate(vsOpp), vsOppN: vsOpp.length, vsOppHit: vsOpp.filter((x) => x.v > line).length,
     vsOppAvg: vsOpp.length ? Math.round(avg(vsOpp) * 10) / 10 : null, vsOppLast: vsOpp.map((x) => x.v), vsOppDates: vsOpp.map((x) => (x.date || '').slice(0, 10)),
     avg10: Math.round(avg(vals.slice(0, 10)) * 10) / 10,
@@ -1068,9 +1068,14 @@ try {
         if ((k.sig || []).some((x) => x === 'questionable' || x === 'weatherOver')) continue; // never lock a pick that injury or weather news works against
         if (!best || k.close.prob > best[1].close.prob) best = [id, k];
       }
-    } else {
+    }
+    if (!PROP_SPORTS.has(sp)) {
       const withLines = slateGames.filter((g) => g.lines && (g.lines.homeML != null || g.lines.total != null)).length;
       ready = withLines >= Math.ceil(slateGames.length * 0.9);
+    }
+    // College and soccer use game picks. A props sport falls back to its best game pick when no player prop is
+    // priced (NFL props are often unpriced on the free feed), so the lock never goes missing.
+    if (!best) {
       for (const [id, k] of Object.entries(gamePicks)) {
         if (!ids.has(k.gameId) || k.result || k.t !== t || !['Strong favorite', 'Lean'].includes(k.label)) continue;
         if (!best || k.prob > best[1].prob) best = [id, k];
@@ -1085,7 +1090,7 @@ try {
     if (cid && ((ready && st.n >= 4 && mins <= EARLIEST) || mins <= DEADLINE)) {
       const k = best[1];
       const g = games.find((x) => x.id === k.gameId);
-      locks.list[key] = PROP_SPORTS.has(sp)
+      locks.list[key] = picks[cid]
         ? { sport: sp, slate, kind: 'prop', id: cid, pid: `${k.league}|${k.athleteId}|${k.stat}`, league: k.league, gameId: k.gameId, game: g ? `${g.away.abbr} @ ${g.home.abbr}` : '', player: k.player, team: k.team, stat: k.statLabel, side: k.side, line: k.line, prob: k.close.prob, start: k.start, at: t, why: ready ? 'all data in' : 'deadline' }
         : { sport: sp, slate, kind: 'game', id: cid, league: k.league, gameId: k.gameId, game: k.game, market: k.market, side: k.side, key: k.key, pt: k.pt, label: k.label, prob: k.prob, start: k.start, at: t, why: ready ? 'all data in' : 'deadline' };
       console.log(`Lock of the Day ${sp} ${slate}: ${JSON.stringify(locks.list[key]).slice(0, 220)}`);
@@ -1151,15 +1156,19 @@ try {
         let hit = null;
         if (x.code === 'goal' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 1).length, n: v.length }; }
         if (x.code === 'goal2' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 2).length, n: v.length }; }
+        if (x.code === 'goal3' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 3).length, n: v.length }; }
+        if (x.code.startsWith('ms:')) { const [, sc, nd] = x.code.split(':'); const v = lg0.filter((r) => r[sc] != null); if (v.length) hit = { k: v.filter((r) => r[sc] >= Number(nd)).length, n: v.length }; }
         if (x.code === 'dd' && lg0.some((r) => r.pts != null)) { const v = lg0.filter((r) => r.pts != null); hit = { k: v.filter((r) => [r.pts, r.reb, r.ast].filter((y) => y >= 10).length >= 2).length, n: v.length }; }
         if (x.code === 'td3' && lg0.some((r) => r.pts != null)) { const v = lg0.filter((r) => r.pts != null); hit = { k: v.filter((r) => [r.pts, r.reb, r.ast].filter((y) => y >= 10).length >= 3).length, n: v.length }; }
         // Stats-based chance, pulled hard toward the price (10 games is a small sample).
         const statsP = hit && hit.n >= 5 ? (hit.k + est * 10) / (hit.n + 10) : null;
-        more.oneway.push({ market: x.market, code: x.code, player: who.name, team: who.team || null, price: x.price, est: round(est), hit, statsP: round(statsP),
+        more.oneway.push({ market: x.market, code: x.code, need: x.need ?? null, player: who.name, team: who.team || null, price: x.price, est: round(est), hit, statsP: round(statsP),
           lean: statsP != null && statsP - est >= 0.03 ? 'Stats like it' : null });
       }
     }
-    more.oneway.sort((a, b) => a.market.localeCompare(b.market) || b.est - a.est);
+    // Milestone ladders: keep the rungs people actually bet (chance between 8% and 92%).
+    more.oneway = more.oneway.filter((x) => !x.code.startsWith('ms:') || (x.est >= 0.08 && x.est <= 0.92));
+    more.oneway.sort((a, b) => a.market.localeCompare(b.market) || (a.code.startsWith('ms:') ? a.player.localeCompare(b.player) || a.need - b.need : b.est - a.est));
     if (more.teamTotals.length || more.periods.length || more.oneway.length) g.more = more;
   }
   console.log(`More bets: ${games.filter((g) => g.more).length} games | team totals ${games.reduce((s0, g) => s0 + (g.more?.teamTotals.length || 0), 0)} | period lines ${games.reduce((s0, g) => s0 + (g.more?.periods.length || 0), 0)} | scorer/special markets ${games.reduce((s0, g) => s0 + (g.more?.oneway.length || 0), 0)}`);
