@@ -644,9 +644,9 @@ for (const [k, list] of byPlayer) {
 }
 
 // ---------------- Self-learning: refit once a day from the graded history, then adjust today's chances ----------------
-if (!learnModel || learnModel.day !== dayKey || (learnModel.graded < 50 && Object.keys(learnArchive).length >= 50)) {
-  learnModel = { ...fitLearning(Object.values(learnArchive), now), day: dayKey };
-  console.log(`Learning refit: ${learnModel.graded} graded picks, active=${learnModel.active}`, JSON.stringify(learnModel.weights), learnModel.check ? JSON.stringify(learnModel.check) : '');
+if (!learnModel || learnModel.v !== 2 || learnModel.day !== dayKey || (learnModel.graded < 50 && Object.keys(learnArchive).length >= 50)) {
+  learnModel = { ...fitLearning(Object.values(learnArchive), now), day: dayKey, v: 2 };
+  console.log(`Learning refit: ${learnModel.graded} graded picks, calibration=${learnModel.calOn} signals=${learnModel.sigOn}`, JSON.stringify(learnModel.cal), JSON.stringify(learnModel.weights), learnModel.check ? JSON.stringify(learnModel.check) : '');
 }
 for (const p of props) {
   const L = p.est ? null : learnFor(learnModel, p, gameById.get(p.gameId), 0.542);
@@ -821,7 +821,7 @@ for (const p of props) {
     if (prob > 0.62 && !p.pp) continue; // lopsided DraftKings line: PrizePicks likely posts a different one (the app doesn't rank these)
     picks[id] = { league: p.league, gameId: p.gameId, athleteId: p.athleteId, player: p.player, team: p.team, opp: p.opp, stat: p.stat, statLabel: p.statLabel,
       start: g.start, t, line: p.line, src: p.pp ? 'PrizePicks' : 'DraftKings', side, prob: round(prob), books: p.market?.books?.length || 0,
-      sig: signalsOf(p, side, g, BE), adj: p.learn?.[side.toLowerCase()]?.adj ?? 0 };
+      sig: signalsOf(p, side, g, BE), adj: p.learn?.[side.toLowerCase()]?.adj ?? 0, learnOn: !!learnModel.active };
   }
   const k = picks[id];
   k.close = { t, prob: round(k.side === 'Over' ? closeOver : 1 - closeOver), dkLine: p.dk.line };
@@ -843,7 +843,9 @@ for (const [id, k] of Object.entries(picks)) {
   if (!k.result || !['win', 'loss'].includes(k.result.outcome) || learnArchive[id]) continue;
   const started = now > new Date(k.start) && k.close?.prob != null && k.close.t !== k.t;
   learnArchive[id] = { start: k.start, league: k.league, stat: k.stat, side: k.side, src: k.src, p: k.prob, adj: k.adj ?? 0, sig: k.sig || null,
-    y: k.result.outcome === 'win' ? 1 : 0, clv: started ? round(k.close.prob - k.prob) : null };
+    y: k.result.outcome === 'win' ? 1 : 0, clv: started ? round(k.close.prob - k.prob) : null,
+    // Made while learning was on: did the app still recommend it after learning (rec 1) or set it aside (rec 0)?
+    ...(k.learnOn ? { rec: k.prob + (k.adj ?? 0) >= BE ? 1 : 0 } : {}) };
 }
 for (const [id, r] of Object.entries(learnArchive)) if (now - new Date(r.start) > 730 * 24 * HOUR) delete learnArchive[id];
 function summarize(list) {
@@ -1049,6 +1051,7 @@ try {
       ready = slateGames.every((g) => priced(g) >= 3);
       for (const [id, k] of Object.entries(picks)) {
         if (!ids.has(k.gameId) || k.result || k.close?.t !== t || k.close?.prob == null) continue;
+        if ((k.sig || []).some((x) => x === 'questionable' || x === 'weatherOver')) continue; // never lock a pick that injury or weather news works against
         if (!best || k.close.prob > best[1].close.prob) best = [id, k];
       }
     } else {
@@ -1167,7 +1170,13 @@ const latest = {
     return { ...m, archived: done.length, adjustedPicks: withAdj.length,
       adjustedWin: withAdj.length ? round(withAdj.reduce((s, r) => s + r.y, 0) / withAdj.length) : null,
       adjustedSaid: withAdj.length ? round(withAdj.reduce((s, r) => s + r.p + r.adj, 0) / withAdj.length) : null,
-      propsAdjusted: props.filter((p) => p.learn).length };
+      propsAdjusted: props.filter((p) => p.learn).length,
+      // Since learning switched on: picks it still recommended vs. picks it set aside, graded.
+      sinceOn: (() => {
+        const on = done.filter((r) => r.rec === 0 || r.rec === 1);
+        const t = (l) => ({ n: l.length, w: l.filter((r) => r.y).length, winPct: l.length ? round(l.filter((r) => r.y).length / l.length) : null });
+        return on.length ? { kept: t(on.filter((r) => r.rec === 1)), setAside: t(on.filter((r) => r.rec === 0)), since: on.reduce((m, r) => (!m || r.start < m ? r.start : m), null) } : null;
+      })() };
   })(),
   odds,
   dkTypes: dkTypeMap,
