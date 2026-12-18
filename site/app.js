@@ -510,8 +510,8 @@ function propRow(p, { showGame = false, statFirst = false, why = false } = {}) {
     ${statFirst ? '' : headshot(p)}
     <div class="pmain">
       <div class="pname">${statFirst ? `${esc(p.statLabel)} ${e ? e.line : p.dk.line}` : esc(p.player)}${p.injury ? ' <span class="red">⚠</span>' : ''}</div>
-      <div class="small">${statFirst ? (p.dk.over == null ? (p.alt ? `${esc(p.alt.book)} O ${odds(p.alt.over)} / U ${odds(p.alt.under)}` : 'No price in the free feed') : p.dk.snapLine != null ? `DK at ${p.dk.snapLine}: O ${odds(p.dk.over)} / U ${odds(p.dk.under)} (now ${p.dk.line})` : `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}`) : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
-      <div class="small">${e && !p.stale ? `<span class="tag ${e.edge > 0 ? 'good' : 'warn'}" style="font-size:10px">${e.edge > 0 ? 'Pick' : 'Lean'} ${e.side === 'Over' ? 'MORE' : 'LESS'} ${pct(e.prob)}</span> ` : ''}${edgeBadge(e, p)}${isStrong(p) ? ' <span class="tag good strong" style="font-size:10px">STRONG</span>' : ''}${flameTag(p)}${p.alt ? ` <span class="tag info" style="font-size:10px">${esc(p.alt.books.map((b) => b.book).join(' + '))} price</span>` : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
+      <div class="small">${statFirst ? (p.dk.over == null ? (p.alt ? `${esc(p.alt.book)} O ${odds(p.alt.over)} / U ${odds(p.alt.under)}` : p.league === 'NFL' ? `${p.live ? 'Live' : 'Line'} ${p.dk.line} · DraftKings keeps NFL prices off the free feed` : `Line ${p.dk.line} · DraftKings odds not posted yet`) : p.dk.snapLine != null ? `DK at ${p.dk.snapLine}: O ${odds(p.dk.over)} / U ${odds(p.dk.under)} (now ${p.dk.line})` : `DK O ${odds(p.dk.over)} / U ${odds(p.dk.under)}`) : `<b class="statln">${esc(p.statLabel)} ${e ? e.line : p.dk.line}</b>`}${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)}` : p.team ? ` · ${esc(p.team)}` : ''} · L10 ${l10}</div>
+      <div class="small">${e && !p.stale ? `<span class="tag ${e.edge > 0 ? 'good' : 'warn'}" style="font-size:10px">${e.edge > 0 ? 'Pick' : 'Lean'} ${e.side === 'Over' ? 'MORE' : 'LESS'} ${pct(e.prob)}</span> ` : ''}${edgeBadge(e, p)}${isStrong(p) ? ' <span class="tag good strong" style="font-size:10px">STRONG</span>' : ''}${flameTag(p)}${!e ? statsLeanTag(p) : ''}${p.alt ? ` <span class="tag info" style="font-size:10px">${esc(p.alt.books.map((b) => b.book).join(' + '))} price</span>` : ''}${p.pp ? ' <span class="tag good" style="font-size:10px">PP ✓</span>' : ''}</div>
       ${why && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}
       ${trackerHtml(p)}
     </div>
@@ -1461,6 +1461,16 @@ window.addEventListener('hashchange', () => { if (takeFriendLink()) { render(); 
 
 // ---------- Fun extras: streaks, top pick, Lock of the Day, badges, share cards, live tracker, friends ----------
 const dayStr = () => new Date().toLocaleDateString('en-CA');
+// No price at all (NFL props on the free feed): a gray stats-only lean from the last 10 games. Not a pick, never recorded.
+function statsLean(p) {
+  const v = p.hits?.last10; if (!v || v.length < 5 || p.dk?.over != null || p.alt) return null;
+  const line = lineOf(p), n = v.length, k = v.filter((x) => x > line).length;
+  return k / n >= 0.7 ? { side: 'Over', k, n } : k / n <= 0.3 ? { side: 'Under', k: n - k, n } : { side: null, k, n };
+}
+function statsLeanTag(p) {
+  const l = statsLean(p); if (!l) return '';
+  return l.side ? ` <span class="tag slean" style="font-size:10px">Stats lean ${l.side === 'Over' ? 'MORE' : 'LESS'} · ${l.k}/${l.n} last games</span>` : ` <span class="tag slean" style="font-size:10px">Stats: no lean (${l.k}/${l.n} over)</span>`;
+}
 // Hot streak: games in a row (newest first) over or under today's line.
 function streakOf(p) {
   const v = p.hits?.last10; if (!v?.length) return null;
@@ -1490,23 +1500,46 @@ function topPick() {
   return p;
 }
 const topPickId = () => { const p = topPick(); return p ? pid(p) : null; };
-// Lock of the Day: the top pick, hidden until you tap to flip it.
+// Lock of the Day: one per sport per day. It's frozen on this phone so it doesn't change as prices move, and it
+// doesn't move on to the next day's games until every game of that sport's day is final. Tap to flip it open.
+const LOCK_SPORTS = ['NBA', 'NFL', 'NHL'];
+const gameDay = (g) => new Date(g.start).toLocaleDateString('en-CA');
+function lockStore() { const L = JSON.parse(localStorage.getItem('bf.locks') || '{}'); L.picks ||= {}; return L; }
+function lockFor(lg) {
+  const L = lockStore(); const cur = L.picks[lg];
+  const games = (D?.games || []).filter((g) => g.league === lg);
+  // Keep the current lock while any game on its day is still to come or in progress.
+  if (cur && games.some((g) => gameDay(g) === cur.date && g.state !== 'post')) return cur;
+  if (!D) return cur || null;
+  const next = games.filter((g) => g.state === 'pre').map(gameDay).sort()[0];
+  if (!next) return null;
+  if (cur && cur.date === next) return cur;
+  if (games.some((g) => g.state === 'in' && gameDay(g) < next)) return null; // today's games still going: wait
+  const p = byEdge(starters((D.props || []).filter((q) => q.league === lg && !q.live))).find((q) => { const g = gameById(q.gameId); return edgeOf(q).edge > 0 && g?.state === 'pre' && gameDay(g) === next; });
+  if (!p) return null;
+  const e = edgeOf(p);
+  L.picks[lg] = { id: pid(p), side: e.side, line: e.line, prob: e.prob, edge: e.edge, player: p.player, stat: p.statLabel, gameId: p.gameId, date: next, strong: isStrong(p), open: false };
+  localStorage.setItem('bf.locks', JSON.stringify(L));
+  return L.picks[lg];
+}
 function lockCard() {
-  const p = topPick(); if (!p) return '';
-  const e = edgeOf(p); const k = `${dayStr()}|${pid(p)}`;
-  const open = localStorage.getItem('bf.lock') === k;
-  const g = gameById(p.gameId); const st = streakOf(p);
-  return `<div class="lock ${open ? 'flipped' : ''}" data-lock="${esc(k)}"><div class="lockin">
-    <div class="lockface front"><div class="lockicon">🔒</div><b>LOCK OF THE DAY</b><span class="small">Tap to reveal</span></div>
-    <div class="lockface back">${headshot(p)}<div style="flex:1;min-width:0"><div class="small">🔒 LOCK OF THE DAY${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)} · ${when(g)}` : ''}</div>
-      <div class="lockpick">${esc(p.player)} <span class="${e.side === 'Over' ? 'green' : 'red'}">${e.side === 'Over' ? '▲ MORE' : '▼ LESS'} ${e.line}</span> ${esc(p.statLabel)}</div>
-      <div class="small"><b class="green">${pct(e.prob)}</b> chance · +${(e.edge * 100).toFixed(1)}% edge${st && st.n >= 3 && st.side === e.side ? ` · 🔥 ${st.n} straight` : ''}${isStrong(p) ? ' · STRONG' : ''}</div></div>
-      <button class="mini" data-pick="${esc(pid(p))}" data-side="${e.side}">${slipSide(pid(p)) ? '✓ In slip' : '+ Slip'}</button></div>
+  const sports = S.league === 'ALL' ? LOCK_SPORTS : LOCK_SPORTS.includes(S.league) ? [S.league] : [];
+  return sports.map((lg) => {
+    const k = lockFor(lg); if (!k) return '';
+    const p = (D.props || []).find((q) => pid(q) === k.id); const g = gameById(k.gameId); const st = p ? streakOf(p) : null;
+    return `<div class="lock ${k.open ? 'flipped' : ''}" data-lock="${esc(lg)}"><div class="lockin">
+    <div class="lockface front"><div class="lockicon">🔒</div><b>${esc(lg)} LOCK OF THE DAY</b><span class="small">Tap to reveal</span></div>
+    <div class="lockface back">${p ? headshot(p) : ''}<div style="flex:1;min-width:0"><div class="small">🔒 ${esc(lg)} LOCK OF THE DAY${g ? ` · ${esc(g.away.abbr)} @ ${esc(g.home.abbr)} · ${when(g)}` : ''}</div>
+      <div class="lockpick">${esc(k.player)} <span class="${k.side === 'Over' ? 'green' : 'red'}">${k.side === 'Over' ? '▲ MORE' : '▼ LESS'} ${k.line}</span> ${esc(k.stat)}</div>
+      <div class="small"><b class="green">${pct(k.prob)}</b> chance · +${(k.edge * 100).toFixed(1)}% edge${st && st.n >= 3 && st.side === k.side ? ` · 🔥 ${st.n} straight` : ''}${k.strong ? ' · STRONG' : ''}${g?.state === 'in' ? ' · <span class="amber">game on</span>' : g?.state === 'post' ? ' · game over' : !p || !available(p) ? ' · <span class="amber">no longer on the board</span>' : ''}</div></div>
+      ${p && available(p) ? `<button class="mini" data-pick="${esc(k.id)}" data-side="${k.side}">${slipSide(k.id) ? '✓ In slip' : '+ Slip'}</button>` : ''}</div>
   </div></div>`;
+  }).join('');
 }
 function revealLock(el) {
-  if (el.classList.contains('flipped')) { const p = topPick(); if (p) { openProps.add(pid(p)); location.hash = `#game/${encodeURIComponent(p.gameId)}`; } return; }
-  localStorage.setItem('bf.lock', el.dataset.lock);
+  const lg = el.dataset.lock; const L = lockStore(); const k = L.picks[lg]; if (!k) return;
+  if (k.open) { openProps.add(k.id); location.hash = `#game/${encodeURIComponent(k.gameId)}`; return; }
+  k.open = true; localStorage.setItem('bf.locks', JSON.stringify(L));
   el.classList.add('flipped'); buzz([15, 50, 25]);
   setTimeout(() => confetti(50), 350);
 }
