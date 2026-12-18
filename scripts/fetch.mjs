@@ -398,7 +398,7 @@ function hitRates(league, athleteId, stat, line, oppAbbr) {
   const vsOpp = [...cur, ...older].filter((x) => x.opp && oppAbbr && x.opp.toUpperCase() === oppAbbr.toUpperCase()).slice(0, 10);
   const avg = (arr) => arr.reduce((s, x) => s + x.v, 0) / arr.length;
   return {
-    l5: rate(vals.slice(0, 5)), l10: rate(vals.slice(0, 10)), l20: rate(vals.slice(0, 20)),
+    l5: rate(vals.slice(0, 5)), l10: rate(vals.slice(0, 10)), l20: rate(vals.slice(0, 20)), n20: Math.min(20, vals.length),
     vsOpp: rate(vsOpp), vsOppN: vsOpp.length, vsOppHit: vsOpp.filter((x) => x.v > line).length,
     vsOppAvg: vsOpp.length ? Math.round(avg(vsOpp) * 10) / 10 : null, vsOppLast: vsOpp.map((x) => x.v), vsOppDates: vsOpp.map((x) => (x.date || '').slice(0, 10)),
     avg10: Math.round(avg(vals.slice(0, 10)) * 10) / 10,

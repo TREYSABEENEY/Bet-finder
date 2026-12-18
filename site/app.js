@@ -221,7 +221,7 @@ function bars(p) {
   const vals = [...p.hits.last10].reverse();
   const max = Math.max(...vals, line) || 1;
   return `<div class="bars" title="Last ${vals.length} games, oldest to newest. Green = over ${line}">${vals
-    .map((v) => `<i class="${v > line ? 'hit' : ''}" style="height:${Math.max(4, (v / max) * 100)}%" title="${v}"></i>`).join('')}</div>`;
+    .map((v) => `<i class="${v > line ? 'hit' : ''}" style="height:${Math.max(6, (v / max) * 100)}%" title="${v}"><b>${v}</b></i>`).join('')}</div>`;
 }
 
 // Matchup and teammate splits: compact rows with mini bars (oldest → newest, green = over the line). Context only.
@@ -260,10 +260,14 @@ function hitGrid(p) {
   // Recompute the last-10 rate if you changed the line.
   const l10 = line === p.line ? p.hits.l10 : vals.length ? vals.filter((v) => v > line).length / vals.length : null;
   const c = (x) => (x == null ? '' : x >= 0.6 ? 'green' : x <= 0.4 ? 'red' : '');
+  // "1 of 5" counts next to each rate (side = over the line).
+  const cnt = (list) => list.length ? `${list.filter((v) => v > line).length} of ${list.length} over` : '';
+  const k20 = line === p.line && p.hits.l20 != null && p.hits.n20 ? `${Math.round(p.hits.l20 * p.hits.n20)} of ${p.hits.n20} over` : '';
+  const l5 = line === p.line ? p.hits.l5 : vals.length >= 5 ? vals.slice(0, 5).filter((v) => v > line).length / 5 : null;
   return `<div class="grid3">
-    <div><b class="${c(p.hits.l5)}">${pct(line === p.line ? p.hits.l5 : null)}</b><span class="small">Last 5</span></div>
-    <div><b class="${c(l10)}">${pct(l10)}</b><span class="small">Last 10</span></div>
-    <div><b class="${c(p.hits.l20)}">${pct(line === p.line ? p.hits.l20 : null)}</b><span class="small">Last 20</span></div>
+    <div><b class="${c(l5)}">${pct(l5)}</b><span class="small">Last 5</span><span class="small cnt">${cnt(vals.slice(0, 5))}</span></div>
+    <div><b class="${c(l10)}">${pct(l10)}</b><span class="small">Last 10</span><span class="small cnt">${cnt(vals.slice(0, 10))}</span></div>
+    <div><b class="${c(p.hits.l20)}">${pct(line === p.line ? p.hits.l20 : null)}</b><span class="small">Last 20</span><span class="small cnt">${k20}</span></div>
   </div><div class="small" style="margin-top:4px">10-game average: <b>${p.hits.avg10}</b> vs line ${line}</div>`;
 }
 
