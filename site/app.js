@@ -720,7 +720,7 @@ function viewOdds() {
   } else {
     const pp = starters((D.props || []).filter(inLeague).filter((p) => p.pp && !p.live));
     h += `<div class="small" style="margin:2px 2px 10px">PrizePicks lines priced against the sportsbooks (DraftKings plus FanDuel, BetMGM, Caesars, Pinnacle and more when available). A pick needs more than ${S.breakeven}% to beat the payout. Tap More or Less to add to your slip.</div>`;
-    h += rows(byEdge(pp).slice(0, 60), { showGame: true }) || '<div class="empty">No PrizePicks lines pulled yet today.</div>';
+    h += rows(byEdge(pp).slice(0, 60), { showGame: true }) || '<div class="empty">No PrizePicks lines left for today. They\'re pulled once a day (about 10 AM Pacific).</div>' + oddsFallback();
   }
   return h;
 }
@@ -1731,7 +1731,7 @@ function shareSlipImage() {
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
 let animNext = true, justOpened = null, justPicked = null;
 const prevVals = new Map();
-const buzz = (ms) => { try { if (!RM.matches) navigator.vibrate?.(ms); } catch { /* no vibration on this phone */ } };
+const buzz = (ms) => { try { if (!RM.matches && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); } catch { /* no vibration on this phone */ } };
 const numOf = (t) => { const m = String(t).replace(/PK/, '0').match(/[+-]?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
 function afterRender() {
   const v = $('#view');
