@@ -1142,15 +1142,19 @@ try {
         let hit = null;
         if (x.code === 'goal' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 1).length, n: v.length }; }
         if (x.code === 'goal2' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 2).length, n: v.length }; }
+        if (x.code === 'goal3' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 3).length, n: v.length }; }
+        if (x.code.startsWith('ms:')) { const [, sc, nd] = x.code.split(':'); const v = lg0.filter((r) => r[sc] != null); if (v.length) hit = { k: v.filter((r) => r[sc] >= Number(nd)).length, n: v.length }; }
         if (x.code === 'dd' && lg0.some((r) => r.pts != null)) { const v = lg0.filter((r) => r.pts != null); hit = { k: v.filter((r) => [r.pts, r.reb, r.ast].filter((y) => y >= 10).length >= 2).length, n: v.length }; }
         if (x.code === 'td3' && lg0.some((r) => r.pts != null)) { const v = lg0.filter((r) => r.pts != null); hit = { k: v.filter((r) => [r.pts, r.reb, r.ast].filter((y) => y >= 10).length >= 3).length, n: v.length }; }
         // Stats-based chance, pulled hard toward the price (10 games is a small sample).
         const statsP = hit && hit.n >= 5 ? (hit.k + est * 10) / (hit.n + 10) : null;
-        more.oneway.push({ market: x.market, code: x.code, player: who.name, team: who.team || null, price: x.price, est: round(est), hit, statsP: round(statsP),
+        more.oneway.push({ market: x.market, code: x.code, need: x.need ?? null, player: who.name, team: who.team || null, price: x.price, est: round(est), hit, statsP: round(statsP),
           lean: statsP != null && statsP - est >= 0.03 ? 'Stats like it' : null });
       }
     }
-    more.oneway.sort((a, b) => a.market.localeCompare(b.market) || b.est - a.est);
+    // Milestone ladders: keep the rungs people actually bet (chance between 8% and 92%).
+    more.oneway = more.oneway.filter((x) => !x.code.startsWith('ms:') || (x.est >= 0.08 && x.est <= 0.92));
+    more.oneway.sort((a, b) => a.market.localeCompare(b.market) || (a.code.startsWith('ms:') ? a.player.localeCompare(b.player) || a.need - b.need : b.est - a.est));
     if (more.teamTotals.length || more.periods.length || more.oneway.length) g.more = more;
   }
   console.log(`More bets: ${games.filter((g) => g.more).length} games | team totals ${games.reduce((s0, g) => s0 + (g.more?.teamTotals.length || 0), 0)} | period lines ${games.reduce((s0, g) => s0 + (g.more?.periods.length || 0), 0)} | scorer/special markets ${games.reduce((s0, g) => s0 + (g.more?.oneway.length || 0), 0)}`);

@@ -1126,11 +1126,11 @@ function moreBets(g) {
     h += '</table><div class="small" style="margin-top:6px">The app has no model for these yet, so it shows the fair price only (no pick).</div></div>';
   }
   if (M.oneway.length) {
-    h += '<h3>Scorers and specials</h3><div class="note"><span class="tag warn">Estimate</span> DraftKings only prices the Yes side, so the chance is an estimate. "Lately" is how often the player did it in their last games. Use these as leans, not locks.</div>';
+    h += '<h3>Scorers, milestones and specials</h3><div class="note"><span class="tag warn">Estimate</span> DraftKings only prices the Yes side, so the chance is an estimate. "Lately" is how often the player did it in their last games. Use these as leans, not locks.</div>';
     let cur = null;
     for (const x of M.oneway) {
       if (x.market !== cur) { h += `${cur ? '</table></div>' : ''}<div class="card"><b>${esc(x.market)}</b><table><tr><th>Player</th><th class="num">Price</th><th class="num">Chance</th><th class="num">Lately</th></tr>`; cur = x.market; }
-      h += `<tr><td>${esc(x.player)} <span class="small">${esc(x.team || '')}</span>${x.lean ? ' <span class="tag good" style="font-size:10px">✓ Stats like it</span>' : ''}</td><td class="num">${odds(x.price)}</td><td class="num">~${pct(x.est)}</td><td class="num">${x.hit ? `${x.hit.k}/${x.hit.n}` : '–'}</td></tr>`;
+      h += `<tr><td>${esc(x.player)}${x.need != null ? ` <b>${x.need}+</b>` : ''} <span class="small">${esc(x.team || '')}</span>${x.lean ? ' <span class="tag good" style="font-size:10px">✓ Stats like it</span>' : ''}</td><td class="num">${odds(x.price)}</td><td class="num">~${pct(x.est)}</td><td class="num">${x.hit ? `${x.hit.k}/${x.hit.n}` : '–'}</td></tr>`;
     }
     h += '</table></div>';
   }

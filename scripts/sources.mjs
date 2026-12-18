@@ -235,7 +235,8 @@ export async function espnDraftKingsProps(league, gameIds) {
 // so their fair chance is an estimate (price minus a typical one-way cut), like soccer props.
 const ONE_WAY = { 'Anytime Goalscorer': 'goal', 'Anytime Touchdown Scorer': 'td', 'To Record a Double Double': 'dd', 'To Record a Triple Double': 'td3',
   'First Goalscorer': 'first', 'First Basket': 'first', 'First Touchdown Scorer': 'first', '1st Team FG Scorer': 'firstTeam', 'First Team Goalscorer': 'firstTeam',
-  'To Score 2+ Goals': 'goal2', 'Player to score 2 or more touchdowns': 'td2' };
+  'To Score 2+ Goals': 'goal2', 'Player to score 2 or more touchdowns': 'td2', 'To Score 3+ Goals': 'goal3', 'Player to score 3 or more touchdowns': 'td3plus',
+  'Last Goalscorer': 'last', 'Last Touchdown Scorer': 'last', 'First Team Touchdown Scorer': 'firstTeam', '1st Half Touchdown Scorer': 'td1h', '1st Quarter Touchdown Scorer': 'td1q' };
 function gameExtras(items, gid, league) {
   const out = [];
   const tid = (x) => x.team?.$ref?.match(/teams\/(\d+)/)?.[1] || null;
@@ -248,6 +249,17 @@ function gameExtras(items, gid, league) {
       for (const x of list) {
         const aid = x.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1]; const price = am(x);
         if (aid && price != null) out.push({ gameId: String(gid), league, kind: 'oneway', code: ONE_WAY[type], market: name, athleteId: aid, price });
+      }
+      continue;
+    }
+    // Player milestones ("Points Milestones": 20+, 25+, 30+...): DraftKings prices only the Yes side, so these are
+    // one-way estimates like the scorer markets. Full-game only.
+    if (/milestones?$/i.test(name) && list.some((x) => x.athlete)) {
+      const code = statCode(name.replace(/\s*milestones?$/i, '').replace(/\(.*\)/, '').replace(/\bplus\b/gi, ' ').replace(/\+/g, ' '), league);
+      if (code) for (const x of list) {
+        const aid = x.athlete?.$ref?.match(/athletes\/(\d+)/)?.[1]; const price = am(x);
+        const need = parseFloat(String(x.current?.target?.displayValue || x.current?.target?.value || '').replace('+', ''));
+        if (aid && price != null && Number.isFinite(need)) out.push({ gameId: String(gid), league, kind: 'oneway', code: `ms:${code}:${need}`, market: name.replace(/\s*\(.*\)/, ''), athleteId: aid, price, need });
       }
       continue;
     }
