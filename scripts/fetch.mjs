@@ -861,13 +861,45 @@ function summarize(list) {
   };
 }
 const allPicks = Object.values(picks);
+// All-time player-pick record: each graded pick is counted once into permanent tallies, so the record keeps
+// everything even after old picks are pruned (picks.json only holds 60 days). Backed up on the site and
+// restored from there if the run's cache is ever lost.
+const PT_F = path.join(DATA, 'props-alltime.json');
+let propsAll = readJSON(PT_F, null);
+if (!propsAll) {
+  try { const r = await fetch('https://treysabeeney.github.io/Bet-finder/data/props-alltime.json', { signal: AbortSignal.timeout(15000) }); propsAll = r.ok ? await r.json() : null; } catch { propsAll = null; }
+  propsAll ||= { since: null, counted: {}, tally: {} };
+}
+const emptyT = () => ({ w: 0, l: 0, p: 0, probSum: 0, n: 0, clvSum: 0, clvN: 0, beat: 0 });
+for (const [id, k] of Object.entries(picks)) {
+  if (!k.result || !['win', 'loss', 'push'].includes(k.result.outcome) || propsAll.counted[id]) continue;
+  propsAll.counted[id] = 1;
+  const hasClv = k.close?.prob != null && now > new Date(k.start) && k.close.t !== k.t;
+  for (const key of ['all', `lg|${k.league}`, `side|${k.side}`]) {
+    const o = (propsAll.tally[key] ||= emptyT());
+    o[k.result.outcome === 'win' ? 'w' : k.result.outcome === 'loss' ? 'l' : 'p']++;
+    o.probSum += k.prob; o.n++;
+    if (hasClv) { o.clvSum += k.close.prob - k.prob; o.clvN++; if (k.close.prob > k.prob + 0.001) o.beat++; }
+  }
+  if (!propsAll.since || (k.t || k.start) < propsAll.since) propsAll.since = k.t || k.start;
+}
+for (const id of Object.keys(propsAll.counted)) if (!picks[id]) delete propsAll.counted[id];
+writeJSON(PT_F, propsAll);
+writeJSON(path.join(OUT, 'props-alltime.json'), propsAll);
+// Same shape as summarize(): graded numbers from the permanent tallies, pending from the current picks.
+const fromTally = (t, pendList) => {
+  const o = t || emptyT();
+  return { picks: o.w + o.l + o.p + pendList.filter((k) => !k.result).length, wins: o.w, losses: o.l, pushes: o.p, pending: pendList.filter((k) => !k.result).length,
+    winPct: o.w + o.l ? round(o.w / (o.w + o.l)) : null, expectedPct: o.n ? round(o.probSum / o.n) : null,
+    clvAvg: o.clvN ? round(o.clvSum / o.clvN) : null, beatClose: o.clvN ? round(o.beat / o.clvN) : null, clvN: o.clvN };
+};
 const record = {
-  since: allPicks.reduce((m, k) => (!m || k.t < m ? k.t : m), null),
+  since: propsAll.since || allPicks.reduce((m, k) => (!m || k.t < m ? k.t : m), null),
   breakeven: BE,
-  all: summarize(allPicks),
+  all: fromTally(propsAll.tally.all, allPicks),
   week: summarize(allPicks.filter((k) => now - new Date(k.start) < 7 * 24 * HOUR)),
-  byLeague: Object.fromEntries(leagues.map((lg) => [lg, summarize(allPicks.filter((k) => k.league === lg))])),
-  bySide: { Over: summarize(allPicks.filter((k) => k.side === 'Over')), Under: summarize(allPicks.filter((k) => k.side === 'Under')) },
+  byLeague: Object.fromEntries(leagues.map((lg) => [lg, fromTally(propsAll.tally[`lg|${lg}`], allPicks.filter((k) => k.league === lg))])),
+  bySide: { Over: fromTally(propsAll.tally['side|Over'], allPicks.filter((k) => k.side === 'Over')), Under: fromTally(propsAll.tally['side|Under'], allPicks.filter((k) => k.side === 'Under')) },
   byBooks: { checked: summarize(allPicks.filter((k) => k.books > 0)), dkOnly: summarize(allPicks.filter((k) => !k.books)) },
   // Pick types (sport + stat + PrizePicks/DraftKings line) that keep losing to the closing line over 100+ picks:
   // the app stops ranking them. Losing to the close over a big sample means the "edge" isn't real.

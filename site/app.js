@@ -1237,7 +1237,7 @@ function appRecord() {
   const sportName = lg ? (lg === 'SOCCER' ? 'soccer' : LEAGUE_NAME[lg] || lg) : '';
   if (lg && !a?.picks) return `<h2>The app's record${sportName ? ` · ${esc(sportName)}` : ''}</h2><div class="note">No graded ${esc(sportName)} picks yet.${socLg ? ' Soccer props are estimates, so they aren\'t tracked.' : ''} Pick "All" above to see the full record.</div>`;
   return `<h2>The app's record${sportName ? ` · ${esc(sportName)}` : ''}</h2><div class="card">
-    <div class="small">Every pick that beat 54.2% when it showed up, since ${esc(new Date(R.since).toLocaleDateString([], { month: 'short', day: 'numeric' }))}. Picks need to win more than ${pct(R.breakeven, 1)} to make money on 5 or 6-pick Flex.</div>
+    <div class="small">All-time: every pick that beat 54.2% when it showed up, since ${esc(new Date(R.since).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }))}. Nothing ever drops off. Picks need to win more than ${pct(R.breakeven, 1)} to make money on 5 or 6-pick Flex.</div>
     <div class="stats" style="margin-top:8px;grid-template-columns:repeat(3,1fr)">
       <div><div class="small">Won</div><div class="big ${a.winPct == null ? '' : a.winPct >= R.breakeven ? 'green' : 'red'}">${a.winPct == null ? '–' : pct(a.winPct, 1)}</div></div>
       <div><div class="small">Record</div><div class="big">${a.wins}-${a.losses}</div></div>
