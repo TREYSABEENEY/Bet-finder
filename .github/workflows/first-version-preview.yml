@@ -1,0 +1,38 @@
+# One-off: rebuilds the very first version of Bet Finder (commit fe2dc3f) with today's free data
+# and takes screenshots. Runs only on this branch. No Odds API key, no deploy, no shared cache writes.
+name: First version preview
+on:
+  push:
+    branches: [claude/project-thread-6x954u]
+    paths: [first-version/**, .github/workflows/first-version-preview.yml]
+permissions:
+  contents: write
+jobs:
+  shoot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pull free data with the first version's data job (no API key)
+        working-directory: first-version
+        env:
+          ODDS_API_KEY: ''
+        run: node scripts/fetch.mjs || true
+      - name: Screenshot
+        run: |
+          mkdir -p tools && cd tools && npm init -y >/dev/null && npm i playwright@1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          cd ..
+          (cd first-version/site && python3 -m http.server 8080 >/dev/null 2>&1 &)
+          sleep 2
+          mkdir -p first-version-shots
+          cp first-version/shoot.mjs tools/ && node tools/shoot.mjs "$PWD/first-version-shots" || true
+      - name: Save screenshots to this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          git add first-version-shots
+          git commit -m "First version screenshots" || exit 0
+          git push

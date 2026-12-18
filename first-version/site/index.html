@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1115" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Bet Finder</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="top">
+      <h1>Bet Finder</h1>
+      <button id="settingsBtn" class="ghost" aria-label="Settings">⚙︎</button>
+    </div>
+    <div class="sub"><span id="updated">Loading…</span></div>
+    <div class="chips" id="leagueChips">
+      <button data-lg="ALL" class="on">All</button>
+      <button data-lg="NBA">NBA</button>
+      <button data-lg="NFL">NFL</button>
+      <button data-lg="NHL">NHL</button>
+    </div>
+  </header>
+
+  <main id="view"></main>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="edges" class="on"><span>🎯</span>Edges</button>
+    <button data-tab="money"><span>💰</span>Money</button>
+    <button data-tab="players"><span>📈</span>Players</button>
+    <button data-tab="games"><span>🗓</span>Games</button>
+    <button data-tab="log"><span>📒</span>My Bets</button>
+  </nav>
+
+  <dialog id="settings">
+    <form method="dialog">
+      <h2>Settings</h2>
+      <label>Break-even per pick (%)
+        <input type="number" step="0.1" id="setBreakeven" />
+        <small>PrizePicks 5 or 6 pick Flex ≈ 54.2%. 2 pick Power ≈ 57.7%. 3 pick Power ≈ 58.5%. For DraftKings at -110, 52.4%.</small>
+      </label>
+      <label>Bankroll ($)
+        <input type="number" step="1" id="setBankroll" />
+        <small>1 unit = 1% of this. Used for bet size suggestions.</small>
+      </label>
+      <label class="row"><input type="checkbox" id="setDemons" /> Show Goblin / Demon lines</label>
+      <label class="row"><input type="checkbox" id="setNoDK" /> Show props with no DraftKings match</label>
+      <h3>Data sources (last update)</h3>
+      <div id="sourceList" class="small"></div>
+      <menu><button value="ok" class="primary">Done</button></menu>
+    </form>
+  </dialog>
+
+  <dialog id="logDialog">
+    <form method="dialog" id="logForm">
+      <h2 id="logTitle">Log a bet</h2>
+      <label>App
+        <select name="book"><option>PrizePicks</option><option>DraftKings</option><option>Other</option></select>
+      </label>
+      <label>Sport
+        <select name="league"><option>NBA</option><option>NFL</option><option>NHL</option><option>Other</option></select>
+      </label>
+      <label>Bet type
+        <input name="kind" placeholder="Points, Spread, 5-pick Flex…" />
+      </label>
+      <label>What you picked
+        <input name="desc" placeholder="LeBron James Over 24.5 Points" required />
+      </label>
+      <div class="two">
+        <label>Stake ($)<input name="stake" type="number" step="0.01" required /></label>
+        <label>Payout if win ($)<input name="toWin" type="number" step="0.01" placeholder="total return" /></label>
+      </div>
+      <div class="two">
+        <label>Date<input name="date" type="date" required /></label>
+        <label>Result
+          <select name="result"><option value="pending">Pending</option><option value="win">Win</option><option value="loss">Loss</option><option value="push">Push / refund</option></select>
+        </label>
+      </div>
+      <label>Edge when placed (%)<input name="edge" type="number" step="0.1" /></label>
+      <input type="hidden" name="id" />
+      <menu>
+        <button value="cancel" formnovalidate class="ghost">Cancel</button>
+        <button value="delete" formnovalidate class="ghost danger" id="logDelete">Delete</button>
+        <button value="save" class="primary">Save</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
