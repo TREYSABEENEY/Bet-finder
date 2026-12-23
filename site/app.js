@@ -1542,9 +1542,9 @@ function lockFace(sp, L) {
     const p = (D.props || []).find((q) => pid(q) === L.pid);
     return `${p ? headshot(p) : ''}<div style="flex:1;min-width:0"><div class="small">🔒 ${LOCK_NAME[sp]} LOCK OF THE DAY · ${esc(L.game)} · ${when({ start: L.start })}</div>
       <div class="lockpick">${esc(L.player)} <span class="${L.side === 'Over' ? 'green' : 'red'}">${L.side === 'Over' ? '▲ MORE' : '▼ LESS'} ${L.line}</span> ${esc(L.stat)}</div>
-      <div class="small"><b class="green">${pct(L.prob)}</b> chance when it locked at ${tm12(L.at)}${lockRec(sp) ? ` · ${lockRec(sp)}` : ''}${L.result ? ` · <b class="${L.result.outcome === 'win' ? 'green' : L.result.outcome === 'loss' ? 'red' : ''}">${L.result.outcome === 'win' ? '✓ Hit' : L.result.outcome === 'loss' ? '✗ Miss' : L.result.outcome === 'push' ? 'Push' : 'Void'}${L.result.value != null ? ` (${esc(String(L.result.value))})` : ''}</b>` : ''}</div></div>
-      ${p && available(p) && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}
-      ${p && available(p) ? `<button class="mini" data-pick="${esc(L.pid)}" data-side="${L.side}">${slipSide(L.pid) ? '✓ In slip' : '+ Slip'}</button>` : ''}`;
+      <div class="small"><b class="green">${pct(L.prob)}</b> chance when it locked at ${tm12(L.at)}${lockRec(sp) ? ` · ${lockRec(sp)}` : ''}${L.result ? ` · <b class="${L.result.outcome === 'win' ? 'green' : L.result.outcome === 'loss' ? 'red' : ''}">${L.result.outcome === 'win' ? '✓ Hit' : L.result.outcome === 'loss' ? '✗ Miss' : L.result.outcome === 'push' ? 'Push' : 'Void'}${L.result.value != null ? ` (${esc(String(L.result.value))})` : ''}</b>` : ''}</div>
+      ${p && available(p) && whyLine(p) ? `<div class="why">${esc(whyLine(p))}</div>` : ''}</div>
+      ${p && available(p) ? `<button class="mini lockslip" data-pick="${esc(L.pid)}" data-side="${L.side}">${slipSide(L.pid) ? '✓ In slip' : '+ Slip'}</button>` : ''}`;
   }
   return `<div style="flex:1;min-width:0"><div class="small">🔒 ${LOCK_NAME[sp]} LOCK OF THE DAY · ${esc(LEAGUE_NAME[L.league] || L.league)} · ${when({ start: L.start })}</div>
     <div class="lockpick">${esc(L.game)}: <span class="green">${esc(L.market === 'Winner' ? `${L.side} to win` : L.side)}</span></div>
