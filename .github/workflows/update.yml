@@ -89,5 +89,12 @@ jobs:
       - name: Queue the next refresh in about 5 minutes
         run: |
           sleep 240
-          waiting=$(gh run list -R "$GITHUB_REPOSITORY" -w update.yml --status queued --json databaseId -q length)
-          if [ "$waiting" = "0" ]; then gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref main; fi
+          # A network blip used to break the chain for 30 minutes (Dec 25), so retry each call a few times.
+          for i in 1 2 3 4 5; do
+            waiting=$(gh run list -R "$GITHUB_REPOSITORY" -w update.yml --status queued --json databaseId -q length) && break
+            waiting=""; sleep 15
+          done
+          if [ "$waiting" = "0" ] || [ -z "$waiting" ]; then
+            for i in 1 2 3 4 5; do gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref main && exit 0; sleep 15; done
+            exit 1
+          fi
