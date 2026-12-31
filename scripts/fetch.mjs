@@ -52,6 +52,23 @@ const gameOver = (k) => now - new Date(k.start) > (k.league === 'NFL' ? 4.5 : 3.
 const ppStore = readJSON(path.join(DATA, 'cache', 'prizepicks.json'), {}); // { NBA: { day, lines } }
 const names = readJSON(path.join(DATA, 'cache', 'athletes.json'), {}); // "NBA|id" -> { name, key, team }
 const ODDS_KEY = process.env.ODDS_API_KEY || '';
+// Credits are only learned from paid calls, so once spending stops at the floor the app would never see the
+// monthly refill. The sports list costs no credits and still reports the balance: check it hourly near the floor
+// and right after a new month starts.
+if (ODDS_KEY) {
+  const month = now.toISOString().slice(0, 7);
+  const due = state.creditsMonth !== month || ((state.creditsLeft ?? 0) <= 80 && now - new Date(state.creditsCheckedAt || 0) > HOUR);
+  if (due) {
+    try {
+      const r = await fetch(`https://api.the-odds-api.com/v4/sports?apiKey=${encodeURIComponent(ODDS_KEY)}`, { signal: AbortSignal.timeout(15000) });
+      const rem = Number(r.headers.get('x-requests-remaining'));
+      if (r.ok && r.headers.get('x-requests-remaining') != null && Number.isFinite(rem)) {
+        console.log(`Odds API credits check (free): ${state.creditsLeft ?? '?'} -> ${rem}`);
+        state.creditsLeft = rem; state.creditsMonth = month; state.creditsCheckedAt = now.toISOString();
+      }
+    } catch { /* keep the last known balance */ }
+  }
+}
 const MAX_LOGS_PER_RUN = Number(process.env.MAX_LOGS_PER_RUN || 150);
 // The Odds API free plan = 500 credits a month. Daily budget for PrizePicks lines:
 const PP_DAILY_CREDITS = Number(process.env.PP_DAILY_CREDITS || 14);
