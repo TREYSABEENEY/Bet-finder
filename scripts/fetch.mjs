@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
-import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig, sameGame } from './lib.mjs';
+import { sourceLog, normName, overProbAtLine, STAT_LABEL, pool, devig, sameGame, impliedMean } from './lib.mjs';
 import { gameMarkets, propMarkets, scan } from './ev.mjs';
 import { addWeather, updateRefHistory, addRefs } from './factors.mjs';
 import { buildAlerts, sendAlerts } from './alerts.mjs';
@@ -962,6 +962,70 @@ families.push({ name: 'Betting splits rows read', ok: splits.rows.length > 0, st
   writeJSON(ff, fc);
 }
 
+// ---------------- More bets: team totals, halves/quarters/periods, scorers ----------------
+// Two-sided markets: fair chance with DraftKings' cut removed. Team totals also get the app's lean from last-10 scoring.
+// One-sided markets: estimated chance (price minus a typical 7% one-way cut) next to how often the player did it lately.
+{
+  const TT_THR = { NBA: 4, NFL: 3, NHL: 0.4 };
+  const ONE_CUT = 0.07;
+  const impl = (a) => (a == null ? null : a < 0 ? -a / (-a + 100) : 100 / (a + 100));
+  for (const g of games) {
+    const ex = extrasAll.filter((x) => x.gameId === g.id);
+    if (!ex.length || g.state === 'post') continue;
+    const ab = (id) => (id === g.home.id ? g.home.abbr : id === g.away.id ? g.away.abbr : null);
+    const more = { teamTotals: [], periods: [], oneway: [], yesno: [] };
+    for (const x of ex) {
+      if (x.kind === 'teamTotal') {
+        const team = ab(x.team); if (!team || x.fairOver == null) continue;
+        const full = /^Team Total (Points|Goals)( \(Excl OT\))?$/.test(x.market);
+        let proj = null, lean = null, implied = null;
+        const F = g.form; const me = team === g.home.abbr ? F?.home?.last10 : F?.away?.last10, op = team === g.home.abbr ? F?.away?.last10 : F?.home?.last10;
+        if (full && me?.n >= 5 && op?.n >= 5 && me.pf != null && op.pa != null) {
+          proj = Math.round(((me.pf + op.pa) / 2) * 10) / 10;
+          const thr = TT_THR[g.league];
+          // Hockey has many lines per team, so compare with the goals the price implies, not with the line itself.
+          // These don't count overtime; team form does (about 1 game in 5 adds a goal for one side), so take 0.1 off.
+          if (g.league === 'NHL') { proj = Math.round((proj - 0.1) * 10) / 10; implied = Math.round(impliedMean(x.fairOver, x.line) * 10) / 10; }
+          const d = proj - (implied ?? x.line);
+          if (thr && Math.abs(d) >= thr - 1e-9) lean = d > 0 ? 'Over' : 'Under';
+        }
+        more.teamTotals.push({ market: x.market, team, line: x.line, over: x.over, under: x.under, fairOver: round(x.fairOver), proj, implied, lean });
+      } else if (x.kind === 'total') more.periods.push({ market: x.market, kind: 'total', line: x.line, over: x.over, under: x.under, fairOver: round(x.fairOver) });
+      else if (x.kind === 'spread' || x.kind === 'ml') { const A = ab(x.teamA), B = ab(x.teamB); if (A && B && x.fairA != null) more.periods.push({ market: x.market, kind: x.kind, teamA: A, teamB: B, pointA: x.pointA ?? null, a: x.a, b: x.b, fairA: round(x.fairA) }); }
+      else if (x.kind === 'ml3') { const A = ab(x.teamA), B = ab(x.teamB); if (A && B) more.periods.push({ market: x.market, kind: 'ml3', teamA: A, teamB: B, a: x.a, b: x.b, c: x.c, fairA: round(x.fairA), fairB: round(x.fairB), fairC: round(x.fairC) }); }
+      else if (x.kind === 'yesno') more.yesno.push({ market: x.market, yes: x.yes, no: x.no, fairYes: round(x.fairYes ?? impl(x.yes) * (1 - ONE_CUT)), est: x.fairYes == null });
+      else if (x.kind === 'oneway') {
+        const who = names[`${g.league}|${x.athleteId}`]; if (!who?.name) continue;
+        const est = Math.max(0.01, impl(x.price) * (1 - ONE_CUT));
+        // How often the player did it in recent games (only where the game log has the stat).
+        const lg0 = (logs[g.league]?.[x.athleteId]?.games || []).slice(0, 10);
+        let hit = null;
+        if (x.code === 'goal' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 1).length, n: v.length }; }
+        if (x.code === 'goal2' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 2).length, n: v.length }; }
+        if (x.code === 'goal3' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 3).length, n: v.length }; }
+        if (x.code.startsWith('ms:')) { const [, sc, nd] = x.code.split(':'); const v = lg0.filter((r) => r[sc] != null); if (v.length) hit = { k: v.filter((r) => r[sc] >= Number(nd)).length, n: v.length }; }
+        if (x.code === 'dd' && lg0.some((r) => r.pts != null)) { const v = lg0.filter((r) => r.pts != null); hit = { k: v.filter((r) => [r.pts, r.reb, r.ast].filter((y) => y >= 10).length >= 2).length, n: v.length }; }
+        if (x.code === 'td3' && lg0.some((r) => r.pts != null)) { const v = lg0.filter((r) => r.pts != null); hit = { k: v.filter((r) => [r.pts, r.reb, r.ast].filter((y) => y >= 10).length >= 3).length, n: v.length }; }
+        // Stats-based chance, pulled hard toward the price (10 games is a small sample).
+        const statsP = hit && hit.n >= 5 ? (hit.k + est * 10) / (hit.n + 10) : null;
+        more.oneway.push({ market: x.market, code: x.code, need: x.need ?? null, player: who.name, team: who.team || null, price: x.price, est: round(est), hit, statsP: round(statsP),
+          lean: statsP != null && statsP - est >= 0.03 ? 'Stats like it' : null });
+      }
+    }
+    // Milestone ladders: keep the rungs people actually bet (chance between 8% and 92%).
+    more.oneway = more.oneway.filter((x) => !x.code.startsWith('ms:') || (x.est >= 0.08 && x.est <= 0.92));
+    more.oneway.sort((a, b) => a.market.localeCompare(b.market) || (a.code.startsWith('ms:') ? a.player.localeCompare(b.player) || a.need - b.need : b.est - a.est));
+    if (g.league === 'NHL') more.teamTotals.sort((a, b) => a.team.localeCompare(b.team) || a.line - b.line); // the feed lists 0.5 after 4.5
+    // The main team total is the line closest to a coin flip; the rest are alternate lines.
+    for (const k of new Set(more.teamTotals.map((x) => `${x.market}|${x.team}`))) {
+      const ls = more.teamTotals.filter((x) => `${x.market}|${x.team}` === k).sort((a, b) => a.line - b.line);
+      ls.reduce((a, b) => (Math.abs(b.fairOver - 0.5) < Math.abs(a.fairOver - 0.5) ? b : a)).main = true;
+    }
+    if (more.teamTotals.length || more.periods.length || more.oneway.length || more.yesno.length) g.more = more;
+  }
+  console.log(`More bets: ${games.filter((g) => g.more).length} games | team totals ${games.reduce((s0, g) => s0 + (g.more?.teamTotals.length || 0), 0)} | period lines ${games.reduce((s0, g) => s0 + (g.more?.periods.length || 0), 0)} | scorer/special markets ${games.reduce((s0, g) => s0 + (g.more?.oneway.length || 0), 0)}`);
+}
+
 // ---------------- Game picks (total, spread, winner): log the last pregame pick, grade it after the final ----------------
 // Uses site/lean.js, the exact code the app runs, so the record matches what people saw.
 const GP_F = path.join(DATA, 'game-picks.json');
@@ -983,6 +1047,10 @@ try {
       if (l.name !== 'Winner' && !Number.isFinite(pt)) continue;
       gamePicks[`${g.id}|${l.name}`] = { league: g.league, gameId: g.id, game: `${g.away.abbr} @ ${g.home.abbr}`, start: g.start, market: l.name, side: l.side, key: l.key, label: l.label, prob: round(l.prob), pt, t };
     }
+    // Hockey team totals: one pick per team, on the main line.
+    for (const l of leanCtx.teamTotalLeans(g)) {
+      gamePicks[`${g.id}|Team Total|${l.team}`] = { league: g.league, gameId: g.id, game: `${g.away.abbr} @ ${g.home.abbr}`, start: g.start, market: l.name, side: l.side, key: l.key, teamSide: l.teamSide, label: l.label, prob: round(l.prob), pt: l.line, t };
+    }
   }
   const byId = new Map(games.map((g) => [g.id, g]));
   for (const [id, k] of Object.entries(gamePicks)) {
@@ -992,7 +1060,12 @@ try {
     const hs = Number(g?.home?.score), as = Number(g?.away?.score);
     if (g && g.state === 'post' && Number.isFinite(hs) && Number.isFinite(as)) {
       let d;
-      if (k.market === 'Total') d = (hs + as - k.pt) * (k.key === 'over' ? 1 : -1);
+      if (k.market === 'Team Total') {
+        // Overtime doesn't count: a game that went past regulation was tied, so both teams had the loser's score.
+        const ot = /\/\s*(\d*OT|SO)\b/i.test(g.statusText || '');
+        const goals = ot ? Math.min(hs, as) : k.teamSide === 'home' ? hs : as;
+        d = (goals - k.pt) * (k.key === 'over' ? 1 : -1);
+      } else if (k.market === 'Total') d = (hs + as - k.pt) * (k.key === 'over' ? 1 : -1);
       else if (k.market === 'Spread') d = (k.key === 'home' ? hs - as : as - hs) + k.pt;
       else d = k.key === 'home' ? hs - as : as - hs; // a soccer draw is a loss for a "to win" pick
       k.result = { home: hs, away: as, outcome: d > 0 ? 'win' : d < 0 ? 'loss' : 'push' };
@@ -1127,59 +1200,6 @@ try {
   writeJSON(path.join(OUT, 'locks.json'), locks);
   console.log(`Locks: ${JSON.stringify(Object.fromEntries(Object.entries(lockOut.today).map(([sp, v]) => [sp, v.lock ? 'locked' : `waiting (ready ${v.pending.ready}, steady ${v.pending.steady})`])))} | record ${JSON.stringify(lockOut.record.all)}`);
 } catch (e) { console.log('Lock of the Day failed:', e.message); }
-
-// ---------------- More bets: team totals, halves/quarters/periods, scorers ----------------
-// Two-sided markets: fair chance with DraftKings' cut removed. Team totals also get the app's lean from last-10 scoring.
-// One-sided markets: estimated chance (price minus a typical 7% one-way cut) next to how often the player did it lately.
-{
-  const TT_THR = { NBA: 4, NFL: 3, NHL: 0.4 };
-  const ONE_CUT = 0.07;
-  const impl = (a) => (a == null ? null : a < 0 ? -a / (-a + 100) : 100 / (a + 100));
-  for (const g of games) {
-    const ex = extrasAll.filter((x) => x.gameId === g.id);
-    if (!ex.length || g.state === 'post') continue;
-    const ab = (id) => (id === g.home.id ? g.home.abbr : id === g.away.id ? g.away.abbr : null);
-    const more = { teamTotals: [], periods: [], oneway: [] };
-    for (const x of ex) {
-      if (x.kind === 'teamTotal') {
-        const team = ab(x.team); if (!team || x.fairOver == null) continue;
-        const full = /^Team Total (Points|Goals)( \(Excl OT\))?$/.test(x.market);
-        let proj = null, lean = null;
-        const F = g.form; const me = team === g.home.abbr ? F?.home?.last10 : F?.away?.last10, op = team === g.home.abbr ? F?.away?.last10 : F?.home?.last10;
-        if (full && me?.n >= 5 && op?.n >= 5 && me.pf != null && op.pa != null) {
-          proj = Math.round(((me.pf + op.pa) / 2) * 10) / 10;
-          const thr = TT_THR[g.league];
-          if (thr && Math.abs(proj - x.line) >= thr) lean = proj > x.line ? 'Over' : 'Under';
-        }
-        more.teamTotals.push({ market: x.market, team, line: x.line, over: x.over, under: x.under, fairOver: round(x.fairOver), proj, lean });
-      } else if (x.kind === 'total') more.periods.push({ market: x.market, kind: 'total', line: x.line, over: x.over, under: x.under, fairOver: round(x.fairOver) });
-      else if (x.kind === 'spread' || x.kind === 'ml') { const A = ab(x.teamA), B = ab(x.teamB); if (A && B && x.fairA != null) more.periods.push({ market: x.market, kind: x.kind, teamA: A, teamB: B, pointA: x.pointA ?? null, a: x.a, b: x.b, fairA: round(x.fairA) }); }
-      else if (x.kind === 'ml3') { const A = ab(x.teamA), B = ab(x.teamB); if (A && B) more.periods.push({ market: x.market, kind: 'ml3', teamA: A, teamB: B, a: x.a, b: x.b, c: x.c, fairA: round(x.fairA), fairB: round(x.fairB), fairC: round(x.fairC) }); }
-      else if (x.kind === 'oneway') {
-        const who = names[`${g.league}|${x.athleteId}`]; if (!who?.name) continue;
-        const est = Math.max(0.01, impl(x.price) * (1 - ONE_CUT));
-        // How often the player did it in recent games (only where the game log has the stat).
-        const lg0 = (logs[g.league]?.[x.athleteId]?.games || []).slice(0, 10);
-        let hit = null;
-        if (x.code === 'goal' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 1).length, n: v.length }; }
-        if (x.code === 'goal2' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 2).length, n: v.length }; }
-        if (x.code === 'goal3' && lg0.some((r) => r.goals != null)) { const v = lg0.filter((r) => r.goals != null); hit = { k: v.filter((r) => r.goals >= 3).length, n: v.length }; }
-        if (x.code.startsWith('ms:')) { const [, sc, nd] = x.code.split(':'); const v = lg0.filter((r) => r[sc] != null); if (v.length) hit = { k: v.filter((r) => r[sc] >= Number(nd)).length, n: v.length }; }
-        if (x.code === 'dd' && lg0.some((r) => r.pts != null)) { const v = lg0.filter((r) => r.pts != null); hit = { k: v.filter((r) => [r.pts, r.reb, r.ast].filter((y) => y >= 10).length >= 2).length, n: v.length }; }
-        if (x.code === 'td3' && lg0.some((r) => r.pts != null)) { const v = lg0.filter((r) => r.pts != null); hit = { k: v.filter((r) => [r.pts, r.reb, r.ast].filter((y) => y >= 10).length >= 3).length, n: v.length }; }
-        // Stats-based chance, pulled hard toward the price (10 games is a small sample).
-        const statsP = hit && hit.n >= 5 ? (hit.k + est * 10) / (hit.n + 10) : null;
-        more.oneway.push({ market: x.market, code: x.code, need: x.need ?? null, player: who.name, team: who.team || null, price: x.price, est: round(est), hit, statsP: round(statsP),
-          lean: statsP != null && statsP - est >= 0.03 ? 'Stats like it' : null });
-      }
-    }
-    // Milestone ladders: keep the rungs people actually bet (chance between 8% and 92%).
-    more.oneway = more.oneway.filter((x) => !x.code.startsWith('ms:') || (x.est >= 0.08 && x.est <= 0.92));
-    more.oneway.sort((a, b) => a.market.localeCompare(b.market) || (a.code.startsWith('ms:') ? a.player.localeCompare(b.player) || a.need - b.need : b.est - a.est));
-    if (more.teamTotals.length || more.periods.length || more.oneway.length) g.more = more;
-  }
-  console.log(`More bets: ${games.filter((g) => g.more).length} games | team totals ${games.reduce((s0, g) => s0 + (g.more?.teamTotals.length || 0), 0)} | period lines ${games.reduce((s0, g) => s0 + (g.more?.periods.length || 0), 0)} | scorer/special markets ${games.reduce((s0, g) => s0 + (g.more?.oneway.length || 0), 0)}`);
-}
 
 const latest = {
   updated: t,

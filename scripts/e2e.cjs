@@ -57,6 +57,13 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
         const okP = (x) => x > 0 && x < 1, okO = (x) => Number.isFinite(x) && Math.abs(x) >= 100;
         const nm = `${g.away.abbr}@${g.home.abbr}`;
         for (const t of g.more.teamTotals) if (!okP(t.fairOver) || !okO(t.over) || !okO(t.under) || !Number.isFinite(t.line) || !t.team) out.issues.push(`${nm} team total bad: ${JSON.stringify(t).slice(0, 120)}`);
+        for (const t of g.more.yesno || []) if (!okP(t.fairYes) || !okO(t.yes)) out.issues.push(`${nm} yes/no market bad: ${JSON.stringify(t).slice(0, 120)}`);
+        if (g.league === 'NHL' && g.more.teamTotals.length) {
+          const mains = teamTotalLeans(g);
+          if (mains.length !== new Set(g.more.teamTotals.map((t) => t.team)).size) out.issues.push(`${nm} should have one main team total per team, has ${mains.length}`);
+          // A higher line must always be less likely to go over; if not, the Over and Under prices were paired wrong.
+          for (const tm of [g.home.abbr, g.away.abbr]) { const l = g.more.teamTotals.filter((t) => t.team === tm); for (let i = 1; i < l.length; i++) if (l[i].fairOver >= l[i - 1].fairOver) out.issues.push(`${nm} ${tm} team totals out of order`); }
+        }
         for (const t of g.more.periods) if (!okP(t.fairOver ?? t.fairA) || !okO(t.a ?? t.over)) out.issues.push(`${nm} period line bad: ${JSON.stringify(t).slice(0, 120)}`);
         for (const t of g.more.oneway) if (!okP(t.est) || !okO(t.price) || !t.player) out.issues.push(`${nm} scorer market bad: ${JSON.stringify(t).slice(0, 120)}`);
         const ml3 = g.more.periods.filter((t) => t.kind === 'ml3');
@@ -396,6 +403,19 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   }
 
   note(`More bets tab checked on ${moreSeen} game pages`);
+  // ---- hockey: filters always there, team totals listed ----
+  if (await pg.evaluate(() => D.games.some((g) => g.league === 'NHL' && g.state === 'pre'))) {
+    await pg.evaluate(() => { location.hash = ''; }); await tap('#leagueChips [data-lg="NHL"]', 'league NHL'); await tap('#tabs [data-tab="best"]', 'best');
+    const have = await pg.locator('[data-bcat]').evaluateAll((els) => els.map((e) => e.dataset.bcat));
+    for (const c of ['Team totals', 'Points', 'Assists', 'Shots', 'Goalie', 'Goal scorers', 'Power play']) if (!have.includes(c)) bad(`NHL Best Bets is missing the ${c} filter`);
+    const want = await pg.evaluate(() => D.games.filter((g) => g.league === 'NHL' && g.state === 'pre').reduce((n, g) => n + teamTotalLeans(g).length, 0));
+    await tap('[data-bcat="Team totals"]', 'team totals'); const got = await pg.locator('.ttcard').count();
+    if (got !== want) bad(`team totals: ${want} in the data, ${got} on screen`);
+    const counts = {}; for (const c of ['Points', 'Assists', 'Shots', 'Goalie', 'Goal scorers', 'Power play']) { await tap(`[data-bcat="${c}"]`, c); await empty(`NHL ${c}`); await overflow(`NHL ${c}`); counts[c] = (await pg.locator('#view .prow').count()) + (await pg.locator('#view td a').count()); }
+    for (const [c, st] of [['Points', 'pts'], ['Assists', 'ast'], ['Shots', 'sog'], ['Goalie', 'saves']]) if (!counts[c] && await pg.evaluate((k) => starters(D.props).some((p) => p.league === 'NHL' && p.stat === k && !p.live && !p.stale), st)) bad(`NHL ${c} filter is empty but the data has ${st} props`);
+    note(`Hockey: ${got} team total picks, rows per filter ${JSON.stringify(counts)}`);
+    await tap('#leagueChips [data-lg="ALL"]', 'all');
+  }
   note(`Daily record pop-ups seen (one per sport tab): ${recaps}`);
   // ---- college: own tabs, kept off the All board, game page has picks and no Players tab ----
   {
