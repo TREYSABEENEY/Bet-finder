@@ -126,11 +126,13 @@ function gameLeanCore(g, screen) {
   return out.length ? out : null;
 }
 
-// Hockey team totals: one pick per team on the main line (closest to a coin flip). Starts from DraftKings' price with its
+// Team totals (hockey and NBA): one pick per team on the main line (closest to a coin flip). Starts from DraftKings' price with its
 // cut removed; recent scoring that disagrees with the price is worth 1 point, the same as on the game total.
+// Basketball (NBA): the full-game team total, overtime included; recent scoring 4+ points off the line is the lean.
 function teamTotalLeans(g) {
-  if (g.league !== 'NHL') return [];
-  return (g.more?.teamTotals || []).filter((x) => x.main && /^Team Total Goals/.test(x.market)).map((x) => {
+  const mk = { NHL: /^Team Total Goals/, NBA: /^Team Total Points$/ }[g.league];
+  if (!mk) return [];
+  return (g.more?.teamTotals || []).filter((x) => x.main && mk.test(x.market)).map((x) => {
     const pOver = x.fairOver + (x.lean === 'Over' ? 0.01 : x.lean === 'Under' ? -0.01 : 0);
     const over = pOver >= 0.5, dir = over ? 'Over' : 'Under';
     return { name: 'Team Total', team: x.team, teamSide: x.team === g.home.abbr ? 'home' : 'away', side: `${x.team} ${dir} ${x.line}`, key: dir.toLowerCase(), line: x.line,

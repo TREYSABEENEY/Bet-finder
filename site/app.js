@@ -1103,25 +1103,33 @@ function viewGame(id) {
   return h;
 }
 
-// Hockey team totals: the app's pick on each team's main line, with every other line DraftKings has one tap away.
-const TT_NOTE = '<div class="small" style="margin:0 2px 8px">Goals one team scores in regulation. Overtime and shootout goals don\'t count. Chances have DraftKings\' cut removed.</div>';
+// Team totals (hockey and NBA): the app's pick on each team's main line, with every other line DraftKings has one tap away.
+const TT_NOTES = {
+  NHL: 'Goals one team scores in regulation. Overtime and shootout goals don\'t count. Chances have DraftKings\' cut removed.',
+  NBA: 'Points one team scores, overtime included. Chances have DraftKings\' cut removed. The lean comes from the last 10 games when they point 4+ points away from the line.',
+};
+const ttNote = (lg) => `<div class="small" style="margin:0 2px 8px">${TT_NOTES[lg] || ''}</div>`;
 function teamTotalCards(g, showGame = false) {
   const btn = (label, price, fair, on) => `<div class="ob static ${on ? 'ly' : ''}"><small>${label}</small><b>${pct(fair)}</b><small>${odds(price)}</small></div>`;
+  const unit = g.league === 'NHL' ? 'goals' : 'points';
   return teamTotalLeans(g).map((l) => {
     const x = l.x, lean = l.label === 'Slight lean';
     const alts = g.more.teamTotals.filter((y) => y.market === x.market && y.team === x.team && !y.main && y.fairOver >= 0.05 && y.fairOver <= 0.95);
-    const why = x.proj != null ? `Last 10 games project ${x.proj} goals, the price says ${x.implied}` : 'Not enough recent games to project';
+    const why = x.proj == null ? 'Not enough recent games to project' : x.implied != null ? `Last 10 games project ${x.proj} ${unit}, the price says ${x.implied}` : `Last 10 games project ${x.proj} ${unit} vs the ${x.line} line`;
     return `<div class="card ttcard">${showGame ? `<a class="small" href="#game/${encodeURIComponent(g.id)}">${esc(g.away.abbr)} @ ${esc(g.home.abbr)} · ${when(g)} ›</a>` : ''}
-      <div class="between"><div><b>${esc(l.side)}</b> goals<div><span class="tag ${leanTag(l)}">${lean ? '● ' : ''}${esc(l.label)}</span></div><div class="small">${why}</div></div>
+      <div class="between"><div><b>${esc(l.side)}</b> ${unit}<div><span class="tag ${leanTag(l)}">${lean ? '● ' : ''}${esc(l.label)}</span></div><div class="small">${why}</div></div>
       <div class="obtns">${btn('Over', x.over, x.fairOver, lean && l.key === 'over')}${btn('Under', x.under, 1 - x.fairOver, lean && l.key === 'under')}</div></div>
       ${alts.length ? `<details style="margin-top:6px"><summary class="small">Other lines (${alts.length})</summary><table><tr><th>Line</th><th class="num">Over</th><th class="num">Under</th></tr>${alts.map((y) => `<tr><td>${y.line}</td><td class="num">${odds(y.over)} <span class="small">${pct(y.fairOver)}</span></td><td class="num">${odds(y.under)} <span class="small">${pct(1 - y.fairOver)}</span></td></tr>`).join('')}</table></details>` : ''}</div>`;
   }).join('');
 }
-// Hockey one-way markets across every game, grouped for the NHL Best Bets filters.
-const NHL_ONEWAY = { 'Goal scorers': /^(goal|goal2|goal3)$/, 'Power play': /^ms:ppp:/, Goalie: /^ms:saves:/ };
-function nhlOneWay(cat) {
-  const re = NHL_ONEWAY[cat]; if (!re) return '';
-  const list = (D.games || []).filter((g) => g.league === 'NHL' && g.state === 'pre').flatMap((g) => (g.more?.oneway || []).filter((x) => re.test(x.code)).map((x) => ({ ...x, g })));
+// One-way (Yes only) markets across every game of a sport, grouped for the Best Bets filters.
+const ONEWAY_CATS = {
+  NHL: { 'Goal scorers': /^(goal|goal2|goal3)$/, 'Power play': /^ms:ppp:/, Goalie: /^ms:saves:/ },
+  NBA: { Specials: /^(dd|td3|first|firstTeam)$/, Points: /^ms:pts:/, Rebounds: /^ms:reb:/, Assists: /^ms:ast:/, Threes: /^ms:threes:/, Combos: /^ms:(pa|pr|ra|pra):/, Defense: /^ms:(stl|blk|stocks):/ },
+};
+function oneWayList(lg, cat) {
+  const re = ONEWAY_CATS[lg]?.[cat]; if (!re) return '';
+  const list = (D.games || []).filter((g) => g.league === lg && g.state === 'pre').flatMap((g) => (g.more?.oneway || []).filter((x) => re.test(x.code)).map((x) => ({ ...x, g })));
   let h = '';
   for (const mk of [...new Set(list.map((x) => x.market))]) {
     const all = list.filter((x) => x.market === mk).sort((a, b) => b.est - a.est);
@@ -1136,10 +1144,12 @@ function moreBets(g) {
   const M = g.more; if (!M) return '<div class="empty">No other markets posted for this game yet.</div>';
   const cell = (label, price, fair, on) => `<div class="ob static ${on ? 'ly' : ''}"><small>${esc(label)}</small><b>${pct(fair)}</b><small>${odds(price)}</small></div>`;
   let h = '<div class="note">Every other market DraftKings has for this game. Percentages are the fair chance with DraftKings\' cut removed. Prices refresh every 5 minutes.</div>';
-  if (M.teamTotals.length && g.league === 'NHL') h += '<h3>Team totals</h3>' + TT_NOTE + teamTotalCards(g);
-  else if (M.teamTotals.length) {
-    h += '<h3>Team totals</h3>';
-    for (const x of M.teamTotals) {
+  const ttMain = teamTotalLeans(g);
+  if (ttMain.length) h += '<h3>Team totals</h3>' + ttNote(g.league) + teamTotalCards(g);
+  const ttRest = M.teamTotals.filter((x) => !ttMain.some((l) => l.x.market === x.market));
+  if (ttRest.length) {
+    h += `<h3>${ttMain.length ? 'Team totals by half and quarter' : 'Team totals'}</h3>`;
+    for (const x of ttRest) {
       const why = x.proj != null ? `Last 10 games project about ${x.proj}${x.lean ? ` · <span class="amber">● Slight lean ${x.lean === 'Over' ? 'Over' : 'Under'}</span>` : ' · no lean'}` : 'No team-form projection for this one';
       h += `<div class="card"><div class="between"><div><b>${esc(x.team)}</b> <span class="small">${esc(x.market)} ${x.line}</span><div class="small">${why}</div></div><div class="obtns">${cell('Over', x.over, x.fairOver, x.lean === 'Over')}${cell('Under', x.under, 1 - x.fairOver, x.lean === 'Under')}</div></div></div>`;
     }
@@ -1215,8 +1225,10 @@ function viewBest() {
   const all = starters((D.props || []).filter(inLeague).filter((p) => !p.live));
   const best = byEdge(all).filter((p) => edgeOf(p).edge > 0);
   // Hockey always shows its filters, even when nothing in one clears the break-even, so the props are easy to find.
-  const nhl = S.league === 'NHL', NHL_CATS = ['Points', 'Assists', 'Shots', 'Goalie'];
-  const cats = ['All', 'Games', ...(nhl ? ['Team totals'] : []), ...(favs.size ? ['Favs'] : []), ...CATS.map(([c]) => c).filter((c) => (nhl && NHL_CATS.includes(c)) || best.some((p) => catOf(p.stat) === c)), ...(nhl ? ['Goal scorers', 'Power play'] : []), 'Pairs', 'Money'];
+  // Hockey and NBA always show their filters, even when nothing in one clears the break-even, so the props are easy to find.
+  const lg = S.league, FULL = { NHL: ['Points', 'Assists', 'Shots', 'Goalie'], NBA: ['Points', 'Rebounds', 'Assists', 'Threes', 'Combos', 'Defense'] };
+  const nhl = !!FULL[lg], EXTRA = { NHL: ['Goal scorers', 'Power play'], NBA: ['Specials'] }[lg] || [];
+  const cats = ['All', 'Games', ...(nhl ? ['Team totals'] : []), ...(favs.size ? ['Favs'] : []), ...CATS.map(([c]) => c).filter((c) => (nhl && FULL[lg].includes(c)) || best.some((p) => catOf(p.stat) === c)), ...EXTRA, 'Pairs', 'Money'];
   if (!cats.includes(bestCat)) bestCat = 'All';
   let h = `<h2>Overall best bets</h2>` + seg('bcat', cats.map((c) => [c, c === 'All' ? `All (${best.length})` : c === 'Games' ? 'Game picks' : c === 'Money' ? 'Sharp money' : c === 'Favs' ? '★ Favorites' : c]), bestCat);
   if (bestCat === 'All') {
@@ -1251,11 +1263,11 @@ function viewBest() {
     const sigs = games.flatMap(moneySignals).sort((a, b) => b.w - a.w);
     h += sigs.map((f) => signalCard(f)).join('') || '<div class="empty">No strong money signals right now.</div>';
   } else if (bestCat === 'Team totals') {
-    const cards = (D.games || []).filter((g) => g.league === 'NHL' && g.state === 'pre').map((g) => [g, teamTotalLeans(g).filter((l) => l.label === 'Slight lean').length])
+    const cards = (D.games || []).filter((g) => g.league === lg && g.state === 'pre').map((g) => [g, teamTotalLeans(g).filter((l) => l.label === 'Slight lean').length])
       .sort((a, b) => b[1] - a[1] || new Date(a[0].start) - new Date(b[0].start)).map(([g]) => teamTotalCards(g, true)).join('');
-    h += TT_NOTE + (cards || '<div class="warncard"><b>No hockey team totals posted yet</b><div class="small">DraftKings usually posts them the day of the game.</div></div>');
-  } else if (nhl && ['Goal scorers', 'Power play'].includes(bestCat)) {
-    h += nhlOneWay(bestCat) || '<div class="warncard"><b>Not posted yet</b><div class="small">DraftKings usually posts these the day of the game.</div></div>';
+    h += ttNote(lg) + (cards || '<div class="warncard"><b>No team totals posted yet</b><div class="small">DraftKings usually posts them the day of the game.</div></div>');
+  } else if (EXTRA.includes(bestCat)) {
+    h += oneWayList(lg, bestCat) || '<div class="warncard"><b>Not posted yet</b><div class="small">DraftKings usually posts these the day of the game.</div></div>';
   } else {
     const mine = best.filter((p) => catOf(p.stat) === bestCat);
     h += rows(mine.slice(0, 40), { showGame: true, why: true });
@@ -1265,10 +1277,10 @@ function viewBest() {
       const likely = (p) => probFor(p, 'Over') ?? 0;
       const rest = [...byEdge(others), ...others.filter((p) => !edgeOf(p)).sort((a, b) => likely(b) - likely(a))];
       const weak = others.length && others.every(weakCat);
-      if (weak) h += `<div class="note">These are listed but not ranked as best bets. The app's past NHL ${esc(bestCat.toLowerCase())} picks got slightly worse prices than the closing line, so it doesn't call an edge on them.</div>`;
+      if (weak) h += `<div class="note">These are listed but not ranked as best bets. The app's past ${lg} ${esc(bestCat.toLowerCase())} picks got slightly worse prices than the closing line, so it doesn't call an edge on them.</div>`;
       if (rest.length) h += `<h3>${weak ? 'Every line, best chance of More first' : mine.length ? 'Every other line' : 'Nothing clears your break-even yet. Every line:'}</h3>` + rows(rest.slice(0, 60), { showGame: true }) + (rest.length > 60 ? `<div class="small" style="margin:0 2px 8px">Showing 60 of ${rest.length}. Open a game for the rest.</div>` : '');
-      const ow = nhlOneWay(bestCat); if (ow) h += `<h3>Save milestones</h3>${ow}`;
-      if (!mine.length && !rest.length && !ow) h += '<div class="warncard"><b>Not posted yet</b><div class="small">Check back closer to game time. Goalie lines go up once DraftKings expects a starter.</div></div>';
+      const ow = oneWayList(lg, bestCat); if (ow) h += `<h3>${lg === 'NHL' ? 'Save milestones' : 'Milestones (20+, 25+…)'}</h3>${ow}`;
+      if (!mine.length && !rest.length && !ow) h += `<div class="warncard"><b>Not posted yet</b><div class="small">Check back closer to game time.${lg === 'NHL' ? ' Goalie lines go up once DraftKings expects a starter.' : ''}</div></div>`;
     }
   }
   return h;

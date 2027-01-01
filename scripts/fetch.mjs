@@ -1061,7 +1061,7 @@ try {
       if (l.name !== 'Winner' && !Number.isFinite(pt)) continue;
       gamePicks[`${g.id}|${l.name}`] = { league: g.league, gameId: g.id, game: `${g.away.abbr} @ ${g.home.abbr}`, start: g.start, market: l.name, side: l.side, key: l.key, label: l.label, prob: round(l.prob), pt, t };
     }
-    // Hockey team totals: one pick per team, on the main line.
+    // Team totals (hockey and NBA): one pick per team, on the main line.
     for (const l of leanCtx.teamTotalLeans(g)) {
       gamePicks[`${g.id}|Team Total|${l.team}`] = { league: g.league, gameId: g.id, game: `${g.away.abbr} @ ${g.home.abbr}`, start: g.start, market: l.name, side: l.side, key: l.key, teamSide: l.teamSide, label: l.label, prob: round(l.prob), pt: l.line, t };
     }
@@ -1076,7 +1076,7 @@ try {
       let d;
       if (k.market === 'Team Total') {
         // Overtime doesn't count: a game that went past regulation was tied, so both teams had the loser's score.
-        const ot = /\/\s*(\d*OT|SO)\b/i.test(g.statusText || '');
+        const ot = g.league === 'NHL' && /\/\s*(\d*OT|SO)\b/i.test(g.statusText || ''); // NBA team totals count overtime
         const goals = ot ? Math.min(hs, as) : k.teamSide === 'home' ? hs : as;
         d = (goals - k.pt) * (k.key === 'over' ? 1 : -1);
       } else if (k.market === 'Total') d = (hs + as - k.pt) * (k.key === 'over' ? 1 : -1);
