@@ -125,3 +125,15 @@ function gameLeanCore(g, screen) {
   }
   return out.length ? out : null;
 }
+
+// Hockey team totals: one pick per team on the main line (closest to a coin flip). Starts from DraftKings' price with its
+// cut removed; recent scoring that disagrees with the price is worth 1 point, the same as on the game total.
+function teamTotalLeans(g) {
+  if (g.league !== 'NHL') return [];
+  return (g.more?.teamTotals || []).filter((x) => x.main && /^Team Total Goals/.test(x.market)).map((x) => {
+    const pOver = x.fairOver + (x.lean === 'Over' ? 0.01 : x.lean === 'Under' ? -0.01 : 0);
+    const over = pOver >= 0.5, dir = over ? 'Over' : 'Under';
+    return { name: 'Team Total', team: x.team, teamSide: x.team === g.home.abbr ? 'home' : 'away', side: `${x.team} ${dir} ${x.line}`, key: dir.toLowerCase(), line: x.line,
+      prob: over ? pOver : 1 - pOver, label: x.lean === dir ? 'Slight lean' : 'Coin flip', x };
+  });
+}

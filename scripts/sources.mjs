@@ -237,7 +237,7 @@ const ONE_WAY = { 'Anytime Goalscorer': 'goal', 'Anytime Touchdown Scorer': 'td'
   'First Goalscorer': 'first', 'First Basket': 'first', 'First Touchdown Scorer': 'first', '1st Team FG Scorer': 'firstTeam', 'First Team Goalscorer': 'firstTeam',
   'To Score 2+ Goals': 'goal2', 'Player to score 2 or more touchdowns': 'td2', 'To Score 3+ Goals': 'goal3', 'Player to score 3 or more touchdowns': 'td3plus',
   'Last Goalscorer': 'last', 'Last Touchdown Scorer': 'last', 'First Team Touchdown Scorer': 'firstTeam', '1st Half Touchdown Scorer': 'td1h', '1st Quarter Touchdown Scorer': 'td1q' };
-function gameExtras(items, gid, league) {
+export function gameExtras(items, gid, league) {
   const out = [];
   const tid = (x) => x.team?.$ref?.match(/teams\/(\d+)/)?.[1] || null;
   const am = (x) => parseAmerican(x.odds?.american?.value);
@@ -264,6 +264,12 @@ function gameExtras(items, gid, league) {
       continue;
     }
     if (list.some((x) => x.athlete)) continue; // player markets are handled as props
+    // Hockey yes/no markets. Yes is listed first; overtime often has only the Yes price.
+    if (league === 'NHL' && /^(both teams to score|will there be overtime\??)$/i.test(name)) {
+      const yes = am(list[0]), no = list.length === 2 ? am(list[1]) : null;
+      if (yes != null && list.length <= 2) out.push({ gameId: String(gid), league, kind: 'yesno', market: name, yes, no, fairYes: no != null ? devig(yes, no) : null });
+      continue;
+    }
     if (/milestone|overtime|both teams|first team to score|exact|race/i.test(name)) continue;
     if (list.some((x) => /\+$/.test(x.current?.target?.displayValue || ''))) continue; // "7+" ladders
     if (/moneyline/i.test(name)) {
@@ -284,11 +290,13 @@ function gameExtras(items, gid, league) {
       continue;
     }
     if (/total/i.test(name)) {
-      // Over and Under come as consecutive items with the same line (same order as player props: Over first).
-      for (let i = 0; i + 1 < list.length; i += 2) {
-        const o = list[i], u = list[i + 1];
-        const line = o.current?.target?.value;
-        if (line == null || line !== u.current?.target?.value || tid(o) !== tid(u) || am(o) == null || am(u) == null) continue;
+      // Over and Under share a team and a line, Over first. Most markets list them back to back, but hockey team totals
+      // list every Over (1.5, 2.5, 3.5...) and then every Under, so pair them by team and line. A line with one side is skipped.
+      const pairs = new Map();
+      for (const x of list) { const v = x.current?.target?.value; if (v == null) continue; const k = `${tid(x)}|${v}`; if (!pairs.has(k)) pairs.set(k, []); pairs.get(k).push(x); }
+      for (const [o, u, extra] of pairs.values()) {
+        if (!u || extra || am(o) == null || am(u) == null) continue;
+        const line = o.current.target.value;
         out.push({ gameId: String(gid), league, kind: tid(o) ? 'teamTotal' : 'total', market: name, team: tid(o), line, over: am(o), under: am(u), fairOver: devig(am(o), am(u)) });
       }
     }
@@ -569,7 +577,7 @@ const LOG_COLS = {
   rush_rec_yds: [['rushingYards'], ['receivingYards']],
   min: [['minutes']], toi: [['timeOnIce', 'avgTimeOnIce', 'toi', 'timeOnIcePerGame']],
   sog: [['shotsTotal', 'shots', 'shotsOnGoal']], saves: [['saves', 'goalkeeperSaves']], goals: [['goals', 'totalGoals']],
-  shots: [['totalShots']], sot: [['shotsOnTarget']], soc_ast: [['goalAssists']], hits: [['hits']], nhl_blk: [['blockedShots']],
+  shots: [['totalShots']], sot: [['shotsOnTarget']], soc_ast: [['goalAssists']], hits: [['hits']], ppp: [['powerPlayGoals'], ['powerPlayAssists']], nhl_blk: [['blockedShots']],
 };
 
 export async function espnGameLog(league, athleteId, { season = null, max = 20 } = {}) {

@@ -190,7 +190,8 @@ const STAT_ALIASES = {
   pass_rush_yds: ['passing rushing yards'],
   rush_rec_yds: ['rushing receiving yards', 'rushing and receiving yards', 'rush rec yds', 'rushing receiving yards', 'rush + rec yards', 'rushing + receiving yards'],
   sog: ['shots on goal', 'shots', 'player shots on goal', 'shots on goal sog'],
-  saves: ['goalie saves', 'saves'],
+  saves: ['goalie saves', 'saves', 'goalkeeper saves'],
+  ppp: ['powerplay points', 'power play points'],
   goals: ['goals', 'player goals'],
   hits: ['hits'],
   nhl_blk: ['blocked shots'],
@@ -215,7 +216,7 @@ export const STAT_LABEL = {
   threes: '3-PT Made', stl: 'Steals', blk: 'Blocks', stocks: 'Blks+Stls', tov: 'Turnovers',
   pass_yds: 'Pass Yards', pass_td: 'Pass TDs', pass_att: 'Pass Attempts', pass_cmp: 'Completions', ints: 'INTs',
   rush_yds: 'Rush Yards', pass_rush_yds: 'Pass+Rush Yards', rush_att: 'Rush Attempts', rec_yds: 'Receiving Yards', rec: 'Receptions', rush_rec_yds: 'Rush+Rec Yards',
-  sog: 'Shots on Goal', kick_pts: 'Kicking Points', tackles: 'Tackles+Assists', solo_tkl: 'Tackles', sacks: 'Sacks', xp: 'Extra Points', fg: 'Field Goals', saves: 'Goalie Saves', goals: 'Goals', shots: 'Shots', sot: 'Shots on Target', soc_ast: 'Assists', hits: 'Hits', nhl_blk: 'Blocked Shots',
+  sog: 'Shots on Goal', kick_pts: 'Kicking Points', tackles: 'Tackles+Assists', solo_tkl: 'Tackles', sacks: 'Sacks', xp: 'Extra Points', fg: 'Field Goals', saves: 'Goalie Saves', ppp: 'Power Play Points', goals: 'Goals', shots: 'Shots', sot: 'Shots on Target', soc_ast: 'Assists', hits: 'Hits', nhl_blk: 'Blocked Shots',
 };
 
 // Is The Odds API event (home, away, start) the same game as an ESPN game? Kickoff within 3 hours and both
@@ -250,4 +251,11 @@ export function devigPower(odds) {
   for (let i = 0; i < 50; i++) { const k = (lo + hi) / 2; if (sum(k) > 1) lo = k; else hi = k; }
   const k = (lo + hi) / 2, t = sum(k);
   return q.map((x) => x ** k / t);
+}
+
+// Expected count (goals) that a fair Over chance at a line implies, if scoring is Poisson.
+export function impliedMean(pOver, line) {
+  let lo = 0.01, hi = 40;
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (poisOver(m, line) < pOver) lo = m; else hi = m; }
+  return (lo + hi) / 2;
 }
