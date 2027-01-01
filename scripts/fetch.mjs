@@ -1015,6 +1015,7 @@ families.push({ name: 'Betting splits rows read', ok: splits.rows.length > 0, st
     // Milestone ladders: keep the rungs people actually bet (chance between 8% and 92%).
     more.oneway = more.oneway.filter((x) => !x.code.startsWith('ms:') || (x.est >= 0.08 && x.est <= 0.92));
     more.oneway.sort((a, b) => a.market.localeCompare(b.market) || (a.code.startsWith('ms:') ? a.player.localeCompare(b.player) || a.need - b.need : b.est - a.est));
+    if (g.league === 'NHL') more.teamTotals.sort((a, b) => a.team.localeCompare(b.team) || a.line - b.line); // the feed lists 0.5 after 4.5
     // The main team total is the line closest to a coin flip; the rest are alternate lines.
     for (const k of new Set(more.teamTotals.map((x) => `${x.market}|${x.team}`))) {
       const ls = more.teamTotals.filter((x) => `${x.market}|${x.team}` === k).sort((a, b) => a.line - b.line);
