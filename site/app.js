@@ -1509,6 +1509,18 @@ function slipBar() {
   bar.innerHTML = `<span class="slipcount">${n}</span><span>Bet slip</span><span class="slipev ${ev == null ? '' : ev > 0 ? 'green' : 'red'}">${ev == null ? 'Add 2+ picks' : `Best entry ${ev > 0 ? '+' : ''}${(ev * 100).toFixed(1)}%`}</span><span class="small">View ›</span>`;
 }
 function openSlip() { $('#slipBody').innerHTML = viewSlip(D?.props || []); $('#slipSheet').showModal(); }
+// Only #scroll moves; the top bar and menu bar sit outside it (see style.css).
+const scroller = $('#scroll');
+function goTop() { scroller.scrollTop = 0; }
+// The iPhone keyboard slides the whole page up and can leave it there. Once nobody is typing, put it back.
+function settlePage() {
+  if (document.activeElement?.matches('input:not([type=checkbox]), select, textarea')) return;
+  if (scrollY || visualViewport?.offsetTop) window.scrollTo(0, 0);
+}
+const settleSoon = () => { setTimeout(settlePage, 50); setTimeout(settlePage, 400); };
+addEventListener('focusout', settleSoon);
+document.addEventListener('visibilitychange', settleSoon);
+visualViewport?.addEventListener('resize', settleSoon);
 // Re-drawing the page must not close player sections you opened.
 function render() {
   const key = (d) => d.querySelector('summary')?.textContent.replace(/\d+ props.*$/, '').trim();
@@ -1550,7 +1562,7 @@ function takeFriendLink() {
   } catch { alertSoft('That friend link didn\'t work'); }
   history.replaceState(null, '', location.pathname); S.tab = 'log'; saveSettings(); return true;
 }
-window.addEventListener('hashchange', () => { if (takeFriendLink()) { render(); return; } if (route().game) gameSection = 'players'; animNext = true; render(); scrollTo(0, 0); liveTick(); });
+window.addEventListener('hashchange', () => { if (takeFriendLink()) { render(); return; } if (route().game) gameSection = 'players'; animNext = true; render(); goTop(); liveTick(); });
 
 // ---------- Fun extras: streaks, top pick, Lock of the Day, badges, share cards, live tracker, friends ----------
 const dayStr = () => new Date().toLocaleDateString('en-CA');
@@ -1915,7 +1927,7 @@ function celebrate() {
   const good = (x) => x.w + x.l && x.w / (x.w + x.l) >= 0.542;
   const line = (label, x) => x.w + x.l ? `<div class="rcrow"><span>${label}</span><b class="${good(x) ? 'green' : 'red'}">${good(x) ? '✓' : '✗'} ${x.w}-${x.l}</b><span class="small">${pctOf(x)}%</span></div>` : '';
   const win = (R.props.w + R.games.w) > (R.props.l + R.games.l);
-  let dlg = $('#recap'); if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'recap'; dlg.className = 'sheet recap'; document.body.appendChild(dlg); dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('[data-rclose]')) dlg.close(); if (e.target.closest('[data-rlog]')) { dlg.close(); S.tab = 'log'; saveSettings(); animNext = true; render(); scrollTo(0, 0); } }); }
+  let dlg = $('#recap'); if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'recap'; dlg.className = 'sheet recap'; document.body.appendChild(dlg); dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('[data-rclose]')) dlg.close(); if (e.target.closest('[data-rlog]')) { dlg.close(); S.tab = 'log'; saveSettings(); animNext = true; render(); goTop(); } }); }
   dlg.innerHTML = `<div class="grab"></div><div class="rchead">${win ? '🎉' : '📊'} ${S.league === 'ALL' ? '' : esc(S.league === 'SOCCER' ? 'Soccer' : LEAGUE_NAME[S.league] || S.league) + ' · '}Yesterday's record</div>
     <div class="small" style="text-align:center;margin-bottom:10px">${new Date(Date.now() - 86400e3).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}${S.league !== 'ALL' ? ` · ${esc(LEAGUE_NAME[S.league] || S.league)}` : ''}</div>
     <div class="card">${line('Player picks', R.props)}${line('Game picks', R.games)}</div>
@@ -1929,10 +1941,10 @@ function celebrate() {
 (() => {
   const ptr = document.createElement('div'); ptr.id = 'ptr'; ptr.innerHTML = '<span>↻</span>'; document.body.appendChild(ptr);
   let y0 = null, dy = 0, busy = false;
-  addEventListener('touchstart', (e) => { y0 = !busy && scrollY <= 0 && !document.querySelector('dialog[open]') ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  addEventListener('touchstart', (e) => { y0 = !busy && scroller.scrollTop <= 0 && !document.querySelector('dialog[open]') ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
   addEventListener('touchmove', (e) => {
     if (y0 == null) return;
-    if (scrollY > 0) { y0 = null; ptr.style.transform = ''; return; }
+    if (scroller.scrollTop > 0) { y0 = null; ptr.style.transform = ''; return; }
     dy = Math.max(0, e.touches[0].clientY - y0);
     const d = Math.min(dy, 130);
     ptr.style.transform = `translate(-50%, ${d * 0.9 - 60}px) rotate(${d * 3}deg)`;
@@ -1958,7 +1970,7 @@ $('#slipSheet').addEventListener('click', (e) => {
   if (e.target.closest('#shareSlip')) { shareSlipImage(); return; }
   if (e.target.closest('#clearSlip')) { slip = []; saveSlip(); render(); $('#slipSheet').close(); }
 });
-$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; animNext = true; buzz(8); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); S.tab = b.dataset.tab; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); });
+$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; document.activeElement?.blur(); animNext = true; buzz(8); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); S.tab = b.dataset.tab; saveSettings(); if (location.hash) location.hash = ''; render(); goTop(); });
 $('#leagueChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; animNext = true; buzz(8); S.league = b.dataset.lg; saveSettings(); render(); });
 $('#soccerChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; animNext = true; S.league = b.dataset.lg; saveSettings(); render(); });
 $('#view').addEventListener('change', (e) => { if (e.target.id === 'myName') { S.name = e.target.value.trim().slice(0, 20); saveSettings(); render(); } });
@@ -1974,7 +1986,7 @@ $('#view').addEventListener('click', (e) => {
   const qb = e.target.closest('[data-q]'); if (qb) { playerQuery = qb.dataset.q; render(); return; }
   const gr = e.target.closest('[data-gprow]'); if (gr) { gpOpen = gpOpen === gr.dataset.gprow ? null : gr.dataset.gprow; render(); return; }
   const gs = e.target.closest('[data-gsec]'); if (gs) { gameSection = gs.dataset.gsec; render(); return; }
-  const go = e.target.closest('[data-goto]'); if (go) { const [tab, sub] = go.dataset.goto.split(':'); S.tab = tab; if (tab === 'odds' && sub) oddsSec = sub; if (tab === 'best' && sub) bestCat = sub; saveSettings(); if (location.hash) location.hash = ''; render(); scrollTo(0, 0); return; }
+  const go = e.target.closest('[data-goto]'); if (go) { const [tab, sub] = go.dataset.goto.split(':'); S.tab = tab; if (tab === 'odds' && sub) oddsSec = sub; if (tab === 'best' && sub) bestCat = sub; saveSettings(); if (location.hash) location.hash = ''; render(); goTop(); return; }
   const sp = e.target.closest('[data-sharepick]'); if (sp && sharePickImage(sp.dataset.sharepick)) return; if (sp) { const p = (D.props || []).find((q) => pid(q) === sp.dataset.sharepick); const pe = p && edgeOf(p); if (p && pe) { const txt = `${p.player} ${pe.side === 'Over' ? 'More' : 'Less'} ${pe.line} ${p.statLabel} (${p.team || ''}${p.opp ? ' vs ' + p.opp : ''}): ${pct(pe.prob)} fair chance, ${pe.edge >= 0 ? '+' : ''}${(pe.edge * 100).toFixed(1)}% edge${whyLine(p) ? '. ' + whyLine(p) : ''}.`; const url = location.origin + location.pathname; if (navigator.share) navigator.share({ title: 'Bet Finder pick', text: txt, url }).catch(() => {}); else navigator.clipboard?.writeText(txt + ' ' + url).then(() => alertSoft('Pick copied')); } return; }
   const sh = e.target.closest('[data-share]'); if (sh) { const url = location.origin + location.pathname; if (navigator.share) navigator.share({ title: 'Bet Finder', text: 'Daily PrizePicks and sportsbook edges', url }).catch(() => {}); else navigator.clipboard?.writeText(url).then(() => alertSoft('Link copied')); return; }
   const a2 = e.target.closest('[data-a2hsdone]'); if (a2) { S.a2hsDone = 1; saveSettings(); render(); return; }

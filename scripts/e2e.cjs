@@ -1,23 +1,52 @@
 // Phone test of the live site: taps through every screen, checks for errors, broken layout and bad data.
 // Run by .github/workflows/e2e.yml. Prints a report to the log.
-const { chromium, devices } = require('playwright');
+const { devices, ...engines } = require('playwright');
+const fs = require('fs'), path = require('path');
 const URL = process.env.SITE || 'https://treysabeeney.github.io/Bet-finder/';
 const problems = [];
 const note = (m) => { console.log(m); };
 const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
 
 (async () => {
-  const b = await chromium.launch();
-  const ctx = await b.newContext({ ...devices['iPhone 13'] });
+  const b = await engines[process.env.ENGINE || 'chromium'].launch();
+  // LOCAL=site tests this checkout's app files against the live site's data, before anything is published.
+  const phone = async () => {
+    const c = await b.newContext({ ...devices['iPhone 13'], ...(process.env.LOCAL ? { serviceWorkers: 'block' } : {}) });
+    if (process.env.LOCAL) await c.route((u) => u.href.startsWith(URL) && !u.pathname.includes('/data/'), (r) => {
+      const f = path.join(process.env.LOCAL, decodeURIComponent(new globalThis.URL(r.request().url()).pathname.slice(new globalThis.URL(URL).pathname.length)) || 'index.html');
+      return fs.existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404 });
+    });
+    return c;
+  };
+  const ctx = await phone();
   const pg = await ctx.newPage();
   pg.on('pageerror', (e) => bad(`JS error: ${e.message}`));
   pg.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) bad(`console: ${m.text()}`); });
   pg.on('requestfailed', (r) => { if (!/espncdn|headshots/.test(r.url())) note(`request failed: ${r.url().slice(0, 120)} ${r.failure()?.errorText}`); });
   await pg.goto(URL, { waitUntil: 'networkidle' });
   await pg.waitForTimeout(1500);
+  // The menu bar stays on the bottom edge and the top bar on the top edge, wherever the list is scrolled.
+  // Neither may depend on the page's own scroll position: iPhones leave pinned bars floating mid-screen.
+  const bars = async (where) => {
+    const r = await pg.evaluate(() => {
+      const s = document.querySelector('#scroll'), was = s.scrollTop, out = [];
+      for (const y of [0, s.scrollHeight / 2, s.scrollHeight]) {
+        s.scrollTop = y; window.scrollTo(0, 500);
+        const t = document.querySelector('#tabs').getBoundingClientRect(), h = document.querySelector('header').getBoundingClientRect(), b = s.getBoundingClientRect();
+        if (Math.abs(t.bottom - innerHeight) > 1) out.push(`menu bar ends at ${Math.round(t.bottom)} of ${innerHeight}`);
+        if (Math.abs(h.top) > 1) out.push(`top bar starts at ${Math.round(h.top)}`);
+        if (b.bottom > t.top + 1 || b.top < h.bottom - 1) out.push('list runs under a bar');
+        if (scrollY) out.push(`the page itself scrolled ${scrollY}px`);
+      }
+      for (const q of ['header', '#tabs']) if (/fixed|sticky/.test(getComputedStyle(document.querySelector(q)).position)) out.push(`${q} is pinned`);
+      s.scrollTop = was; return [...new Set(out)];
+    });
+    for (const x of r) bad(`${where}: ${x}`);
+  };
   const overflow = async (where) => {
-    const o = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    const o = await pg.evaluate(() => Math.max(...[document.documentElement, document.querySelector('#scroll')].map((x) => x.scrollWidth - x.clientWidth)));
     if (o > 2) bad(`${where}: page is ${o}px wider than the phone screen`);
+    await bars(where);
   };
   let recaps = 0;
   const closeRecap = async () => { if (await pg.locator('#recap[open]').count()) { recaps++; const t = await pg.locator('#recap').innerText(); if (/undefined|NaN/.test(t)) bad('daily record pop-up shows undefined/NaN'); await pg.locator('#recap [data-rclose]').click(); await pg.waitForTimeout(250); } };
@@ -326,7 +355,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
   await tap('#tabs [data-tab="games"]', 'games');
   note(`why lines on home: ${await pg.locator('.why').count()}`);
   {
-    const ctx2 = await b.newContext({ ...devices['iPhone 13'] }); const p2 = await ctx2.newPage();
+    const ctx2 = await phone(); const p2 = await ctx2.newPage();
     await p2.goto(URL); await p2.waitForTimeout(2500); // first visit saves data
     await p2.reload(); const t0 = Date.now();
     await p2.waitForSelector('.prow, a.ev, .empty, .warncard', { timeout: 8000 }).catch(() => {});

@@ -4,8 +4,14 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-body { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
-header { position: sticky; top: 0; z-index: 5; background: rgba(0,0,0,.92); backdrop-filter: blur(8px); padding: calc(10px + env(safe-area-inset-top)) 14px 8px; border-bottom: 1px solid var(--line); }
+/* The page itself never scrolls: only #scroll does, between the top bar and the menu bar. iPhones can leave pinned
+   (position: fixed or sticky) bars floating mid-screen after the keyboard closes, so neither bar is pinned. */
+html { height: 100%; overflow: hidden; }
+body { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+@media (display-mode: standalone) { body { height: 100vh; } } /* home-screen app: always the full screen */
+header, .tabs { flex: none; }
+#scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+header { position: relative; z-index: 5; background: rgba(0,0,0,.92); backdrop-filter: blur(8px); padding: calc(10px + env(safe-area-inset-top)) 14px 8px; border-bottom: 1px solid var(--line); }
 .top { display: flex; justify-content: space-between; align-items: center; }
 h1 { font-size: 20px; margin: 0; }
 h2 { font-size: 17px; margin: 18px 0 8px; }
@@ -54,7 +60,7 @@ label small { display: block; margin-top: 4px; }
 dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 16px; width: min(94vw, 480px); max-height: 88vh; padding: 16px; }
 dialog::backdrop { background: rgba(0,0,0,.6); }
 menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 16px 0 0; }
-.tabs { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: rgba(0,0,0,.95); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+.tabs { position: relative; display: flex; background: rgba(0,0,0,.95); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
 .tabs button { flex: 1; background: none; border: 0; color: var(--dim); padding: 8px 0 10px; font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .tabs button span { font-size: 19px; }
 .tabs button.on { color: var(--blue); }
@@ -75,7 +81,7 @@ a.card { display: block; color: inherit; }
 .gamehead .tcol { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 80px; }
 .gamehead .tcol img { width: 40px; height: 40px; }
 .back { display: inline-block; margin: 4px 2px 10px; font-size: 14px; }
-.seg { margin: 4px 0 10px; position: sticky; top: 112px; z-index: 3; background: var(--bg); padding: 6px 0; }
+.seg { margin: 4px 0 10px; position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 6px 0; }
 .prow { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 6px; cursor: pointer; }
 .prow.open { border-color: var(--blue); }
 .pmain { min-width: 0; }
@@ -92,7 +98,6 @@ details.bench { margin: 8px 0 14px; }
 details.bench > summary { color: var(--dim); padding: 10px 4px; cursor: pointer; font-size: 14px; }
 .spark { width: 100%; height: 70px; display: block; margin-top: 6px; }
 .toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); background: var(--blue); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 20; font-size: 14px; }
-body.ingame .seg { top: 62px; }
 .livebar { cursor: pointer; }
 .livecard { border-color: rgba(46,204,113,.5); }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--green); margin-right: 7px; animation: pulse 1.4s infinite; }
@@ -133,7 +138,6 @@ body.light .tag, body.light button.mini, body.light .eb.none, body.light .hs { b
 body.light .meter2 { background: #d9dde4; }
 body.light .seg { background: var(--bg); }
 html:has(body.light) { background: #f4f5f7; }
-body { min-height: 100vh; }
 
 /* ===== Sportsbook look (v2) ===== */
 :root { --bg: #0a0f1c; --card: #121a2b; --card2: #18223a; --line: #1f2a44; --text: #eef2fb; --dim: #8b97b3;
@@ -149,7 +153,6 @@ header { background: rgba(0,0,0,.92); padding-bottom: 0; border-bottom: 1px soli
 #leagueChips button.on { background: none; color: var(--text); border-bottom-color: var(--accent); }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 18px 2px 8px; }
 .card { background: var(--card); border-color: var(--line); border-radius: 14px; }
-.seg { top: 104px; }
 .seg button, .chips.seg button { background: var(--card2); border: 0; font-weight: 600; }
 .seg button.on { background: var(--text); color: var(--bg); }
 
@@ -191,13 +194,13 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .statln { color: var(--text); font-weight: 600; }
 
 /* Floating bet slip */
-#slipbar { position: fixed; left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 6; display: flex; align-items: center; gap: 10px; background: var(--accent); color: #04140c; border: 0; border-radius: 14px; padding: 12px 14px; font-weight: 800; box-shadow: 0 8px 24px rgba(0,0,0,.45); max-width: 736px; margin: 0 auto; }
+#slipbar { position: absolute; left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 6; display: flex; align-items: center; gap: 10px; background: var(--accent); color: #04140c; border: 0; border-radius: 14px; padding: 12px 14px; font-weight: 800; box-shadow: 0 8px 24px rgba(0,0,0,.45); max-width: 736px; margin: 0 auto; }
 #slipbar[hidden] { display: none; }
 #slipbar .slipcount { background: #04140c; color: var(--accent); border-radius: 999px; min-width: 24px; height: 24px; display: grid; place-items: center; font-size: 13px; }
 #slipbar .slipev { margin-left: auto; font-weight: 700; }
 #slipbar .slipev.green, #slipbar .slipev.red, #slipbar .small { color: #04140c; }
 #slipbar .slipev.red { opacity: .75; }
-body:has(#slipbar:not([hidden])) { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+body:has(#slipbar:not([hidden])) #scroll { padding-bottom: 72px; }
 dialog.sheet { margin: auto 0 0; width: 100%; max-width: 100%; border-radius: 20px 20px 0 0; max-height: 85vh; padding: 8px 14px calc(16px + env(safe-area-inset-bottom)); border: 0; background: var(--bg); }
 dialog.sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 0; }
 .sliprow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
@@ -436,7 +439,6 @@ body.light .warncard { background: #fff7e6; }
 .tbar i { display: block; height: 100%; border-radius: 4px; background: var(--amber); transition: width .6s cubic-bezier(.2,.9,.3,1); }
 .tbar i.ok { background: var(--green); box-shadow: 0 0 10px var(--green); } .tbar i.bad { background: var(--red); }
 .tbar b { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; border-radius: 1px; }
-html, body { overflow-x: clip; }
 .tag.slean { background: rgba(255,255,255,.07); color: #c9ced8; border: 1px dashed rgba(255,255,255,.3); }
 .recap .rchead { text-align: center; font-size: 22px; font-weight: 900; margin: 4px 0 2px; }
 .rcrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }

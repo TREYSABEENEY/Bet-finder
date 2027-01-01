@@ -5,9 +5,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { engine: [chromium, webkit] } # webkit is what iPhones use
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: npm i --no-save playwright@1 && npx playwright install --with-deps ${{ matrix.engine }}
+      # On main this tests the published site. On any other branch it tests that branch's app files with the live data.
       - run: node scripts/e2e.cjs
+        env:
+          ENGINE: ${{ matrix.engine }}
+          LOCAL: ${{ github.ref_name != 'main' && 'site' || '' }}
