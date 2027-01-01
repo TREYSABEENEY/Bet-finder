@@ -82,7 +82,8 @@ export function signalsOf(p, side, g, breakeven = 0.542) {
     if ((home && g.homeB2B) || (!home && g.awayB2B)) s.push('b2b');
   }
   if (over && /questionable|day-to-day|game.time|gtd/i.test(p.injury?.status || '')) s.push('questionable');
-  if (g?.wx?.impact && WEATHER_STATS.test(p.stat || '')) s.push(over ? 'weatherOver' : 'weatherUnder');
+  // Outdoor football only: never domes, retractable roofs, basketball or hockey.
+  if (g?.wx?.impact && /^(NFL|NCAAF)$/.test(g.league || '') && g.indoor === false && !g.roof && WEATHER_STATS.test(p.stat || '')) s.push(over ? 'weatherOver' : 'weatherUnder');
   s.push(over ? 'over' : 'under');
   const prob = over ? p.fairOver : 1 - p.fairOver;
   if (prob >= 0.6) s.push('bigProb');

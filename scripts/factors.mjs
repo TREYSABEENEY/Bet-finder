@@ -6,8 +6,21 @@ import { getJSON, getText, pool } from './lib.mjs';
 const ESPN = { NBA: 'basketball/nba', NFL: 'football/nfl' };
 
 // ---------- Weather: Open-Meteo (free, no key) ----------
+// Weather only matters outdoors. ESPN's indoor flag is the main check; these lists catch venues it gets wrong.
+// Fixed domes are always indoor. Retractable roofs get closed when it's cold, windy or wet (the home team decides
+// before kickoff), and they're only opened in nice weather, so weather never changes a pick there either way.
+const DOMES = /Ford Field|U\.?S\.? Bank Stadium|Caesars Superdome|Allegiant Stadium|SoFi Stadium|JMA Wireless Dome|Carrier Dome|Alamodome|Kibbie Dome|Holt Arena|DakotaDome|Superior Dome|Walkup Skydome|Tropicana Field/i;
+const RETRACTABLE = /AT&T Stadium|NRG Stadium|Lucas Oil Stadium|State Farm Stadium|Mercedes-Benz Stadium/i;
+export function markRoofs(games) {
+  for (const g of games) {
+    if (g.league !== 'NFL' && g.league !== 'NCAAF') continue;
+    if (DOMES.test(g.venue || '')) g.indoor = true;
+    else if (RETRACTABLE.test(g.venue || '')) g.roof = 'retractable';
+  }
+}
 export async function addWeather(games, cache) {
-  const out = games.filter((g) => (g.league === 'NFL' || g.league === 'NCAAF') && g.state === 'pre' && g.indoor === false && g.city && new Date(g.start) - Date.now() < 6 * 86400e3);
+  markRoofs(games);
+  const out = games.filter((g) => (g.league === 'NFL' || g.league === 'NCAAF') && g.state === 'pre' && g.indoor === false && !g.roof && g.city && new Date(g.start) - Date.now() < 6 * 86400e3);
   cache.wx ||= {};
   for (const [id, v] of Object.entries(cache.wx)) if (Date.now() - Date.parse(v.at) > 12 * 3600e3) delete cache.wx[id];
   await pool(out, 4, async (g) => {
