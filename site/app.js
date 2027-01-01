@@ -1262,11 +1262,11 @@ function viewBest() {
     if (nhl) {
       // Every priced line, including the ones the app doesn't rank (a type that lost to the closing line, or a lopsided price).
       const others = all.filter((p) => catOf(p.stat) === bestCat && !(edgeOf(p)?.edge > 0));
-      const likely = (p) => Math.max(probFor(p, 'Over') ?? 0, probFor(p, 'Under') ?? 0);
+      const likely = (p) => probFor(p, 'Over') ?? 0;
       const rest = [...byEdge(others), ...others.filter((p) => !edgeOf(p)).sort((a, b) => likely(b) - likely(a))];
       const weak = others.length && others.every(weakCat);
       if (weak) h += `<div class="note">These are listed but not ranked as best bets. The app's past NHL ${esc(bestCat.toLowerCase())} picks got slightly worse prices than the closing line, so it doesn't call an edge on them.</div>`;
-      if (rest.length) h += `<h3>${weak ? 'Every line, most likely first' : mine.length ? 'Every other line' : 'Nothing clears your break-even yet. Every line:'}</h3>` + rows(rest.slice(0, 60), { showGame: true }) + (rest.length > 60 ? `<div class="small" style="margin:0 2px 8px">Showing 60 of ${rest.length}. Open a game for the rest.</div>` : '');
+      if (rest.length) h += `<h3>${weak ? 'Every line, best chance of More first' : mine.length ? 'Every other line' : 'Nothing clears your break-even yet. Every line:'}</h3>` + rows(rest.slice(0, 60), { showGame: true }) + (rest.length > 60 ? `<div class="small" style="margin:0 2px 8px">Showing 60 of ${rest.length}. Open a game for the rest.</div>` : '');
       const ow = nhlOneWay(bestCat); if (ow) h += `<h3>Save milestones</h3>${ow}`;
       if (!mine.length && !rest.length && !ow) h += '<div class="warncard"><b>Not posted yet</b><div class="small">Check back closer to game time. Goalie lines go up once DraftKings expects a starter.</div></div>';
     }
