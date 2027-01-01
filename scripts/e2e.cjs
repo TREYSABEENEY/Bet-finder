@@ -44,6 +44,8 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     for (const x of r) bad(`${where}: ${x}`);
   };
   const overflow = async (where) => {
+    // A game page slides in from 48px to the right; let that finish so it isn't counted as extra width.
+    await pg.evaluate(() => document.querySelector('#view').getAnimations().forEach((a) => a.finish()));
     const o = await pg.evaluate(() => Math.max(...[document.documentElement, document.querySelector('#scroll')].map((x) => x.scrollWidth - x.clientWidth)));
     if (o > 2) bad(`${where}: page is ${o}px wider than the phone screen`);
     await bars(where);
