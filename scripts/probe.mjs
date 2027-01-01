@@ -1,21 +1,26 @@
-// Diagnostic: every DraftKings market type on ESPN vs what the app shows.
+// Diagnostic: why are NBA props not picks today? Reads the published data only.
 const D = await (await fetch('https://treysabeeney.github.io/Bet-finder/data/latest.json?_=' + Date.now())).json();
-const mapped = D.dkTypes || {};
-const statCount = {}; for (const p of D.props) { const k = `${p.league}|${p.stat}`; statCount[k] = (statCount[k] || 0) + 1; }
-for (const [k, v] of Object.entries(statCount)) console.log('STAT', k, v);
-const more = {}; for (const g of D.games) for (const x of [...(g.more?.oneway || []), ...(g.more?.periods || []), ...(g.more?.teamTotals || [])]) more[`${g.league}|${x.market}`] = 1;
-console.log('MORE', JSON.stringify(Object.keys(more)));
-const L = { NBA: ['basketball', 'nba'], NHL: ['hockey', 'nhl'] };
-for (const [lg, [sp, lc]] of Object.entries(L)) {
-  const day = new Date(Date.now() + 86400e3).toISOString().slice(0, 10).replace(/-/g, '');
-  const sb = await (await fetch(`https://site.web.api.espn.com/apis/site/v2/sports/${sp}/${lc}/scoreboard?dates=${day}`)).json();
-  const evs = (sb.events || []).filter((x) => x.status?.type?.state === 'pre').slice(0, 2);
-  const by = {};
-  for (const e of evs) for (let page = 1; page <= 4; page++) {
-    const r = await fetch(`https://sports.core.api.espn.com/v2/sports/${sp}/leagues/${lc}/events/${e.id}/competitions/${e.id}/odds/100/propBets?limit=1000&page=${page}`);
-    if (!r.ok) break; const j = await r.json();
-    for (const x of j.items || []) { const t = x.type?.name || '?'; (by[t] ||= { n: 0, priced: 0 }); by[t].n++; if (x.odds?.american?.value != null) by[t].priced++; }
-    if (page >= (j.pageCount || 1)) break;
+const BE = 0.542;
+const weak = new Set((D.record?.weak || []).map((w) => w.cat));
+console.log('weak cats:', JSON.stringify(D.record?.weak || []));
+const lgs = ['NBA', 'NCAAB'];
+for (const lg of lgs) {
+  const ps = D.props.filter((p) => p.league === lg);
+  const r = { total: ps.length, priced: 0, stale: 0, snap: 0, weak: 0, lopsided: 0, belowBE: 0, edge: 0, withPP: 0, games: new Set(ps.map((p) => p.gameId)).size };
+  for (const p of ps) {
+    if (p.pp) r.withPP++;
+    if (p.dk?.fairOver == null) continue; r.priced++;
+    if (p.stale) { r.stale++; continue; }
+    if (p.dk.snapLine != null) { r.snap++; continue; }
+    if (weak.has(`${p.league}|${p.stat}|${p.pp ? 'PrizePicks' : 'DraftKings'}`)) { r.weak++; continue; }
+    const fo = p.dk.fairOver; const raw = Math.max(fo, 1 - fo);
+    if (raw > 0.62 && !p.pp) { r.lopsided++; continue; }
+    const adj = p.learn?.[fo >= 0.5 ? 'over' : 'under']?.adj || 0;
+    if (raw + adj <= BE) { r.belowBE++; continue; }
+    r.edge++;
   }
-  for (const [t, o] of Object.entries(by)) console.log('TYPE', lg, '|', t, '|', o.n, o.priced, '|', mapped[t] ? 'prop:' + mapped[t] : more[`${lg}|${t}`] ? 'more' : 'NOT SHOWN');
+  console.log(lg, JSON.stringify(r));
 }
+const nbaG = D.games.filter((g) => g.league === 'NBA' && g.state === 'pre');
+console.log('NBA pre games', nbaG.length, nbaG.map((g) => `${g.away.abbr}@${g.home.abbr} ${g.start} props:${D.props.filter((p) => p.gameId === g.id).length}`).join(' | '));
+console.log('breakeven setting in data', D.breakeven, 'learn active', D.learn?.active);
