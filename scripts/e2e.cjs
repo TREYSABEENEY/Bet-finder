@@ -412,6 +412,7 @@ const bad = (m) => { problems.push(m); console.log('PROBLEM:', m); };
     await tap('[data-bcat="Team totals"]', 'team totals'); const got = await pg.locator('.ttcard').count();
     if (got !== want) bad(`team totals: ${want} in the data, ${got} on screen`);
     const counts = {}; for (const c of ['Points', 'Assists', 'Shots', 'Goalie', 'Goal scorers', 'Power play']) { await tap(`[data-bcat="${c}"]`, c); await empty(`NHL ${c}`); await overflow(`NHL ${c}`); counts[c] = (await pg.locator('#view .prow').count()) + (await pg.locator('#view td a').count()); }
+    for (const [c, st] of [['Points', 'pts'], ['Assists', 'ast'], ['Shots', 'sog'], ['Goalie', 'saves']]) if (!counts[c] && await pg.evaluate((k) => starters(D.props).some((p) => p.league === 'NHL' && p.stat === k && !p.live && !p.stale), st)) bad(`NHL ${c} filter is empty but the data has ${st} props`);
     note(`Hockey: ${got} team total picks, rows per filter ${JSON.stringify(counts)}`);
     await tap('#leagueChips [data-lg="ALL"]', 'all');
   }

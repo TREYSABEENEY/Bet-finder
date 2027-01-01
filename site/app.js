@@ -1112,7 +1112,7 @@ function teamTotalCards(g, showGame = false) {
     const alts = g.more.teamTotals.filter((y) => y.market === x.market && y.team === x.team && !y.main && y.fairOver >= 0.05 && y.fairOver <= 0.95);
     const why = x.proj != null ? `Last 10 games project ${x.proj} goals, the price says ${x.implied}` : 'Not enough recent games to project';
     return `<div class="card ttcard">${showGame ? `<a class="small" href="#game/${encodeURIComponent(g.id)}">${esc(g.away.abbr)} @ ${esc(g.home.abbr)} · ${when(g)} ›</a>` : ''}
-      <div class="between"><div><b>${esc(l.side)}</b> goals <span class="tag ${leanTag(l)}">${lean ? '● ' : ''}${esc(l.label)}</span><div class="small">${why}</div></div>
+      <div class="between"><div><b>${esc(l.side)}</b> goals<div><span class="tag ${leanTag(l)}">${lean ? '● ' : ''}${esc(l.label)}</span></div><div class="small">${why}</div></div>
       <div class="obtns">${btn('Over', x.over, x.fairOver, lean && l.key === 'over')}${btn('Under', x.under, 1 - x.fairOver, lean && l.key === 'under')}</div></div>
       ${alts.length ? `<details style="margin-top:6px"><summary class="small">Other lines (${alts.length})</summary><table><tr><th>Line</th><th class="num">Over</th><th class="num">Under</th></tr>${alts.map((y) => `<tr><td>${y.line}</td><td class="num">${odds(y.over)} <span class="small">${pct(y.fairOver)}</span></td><td class="num">${odds(y.under)} <span class="small">${pct(1 - y.fairOver)}</span></td></tr>`).join('')}</table></details>` : ''}</div>`;
   }).join('');
@@ -1260,8 +1260,13 @@ function viewBest() {
     const mine = best.filter((p) => catOf(p.stat) === bestCat);
     h += rows(mine.slice(0, 40), { showGame: true, why: true });
     if (nhl) {
-      const rest = byEdge(all.filter((p) => catOf(p.stat) === bestCat && !(edgeOf(p)?.edge > 0)));
-      if (rest.length) h += `<h3>${mine.length ? 'Every other line' : 'Nothing clears your break-even yet. Every line:'}</h3>` + rows(rest.slice(0, 60), { showGame: true });
+      // Every priced line, including the ones the app doesn't rank (a type that lost to the closing line, or a lopsided price).
+      const others = all.filter((p) => catOf(p.stat) === bestCat && !(edgeOf(p)?.edge > 0));
+      const likely = (p) => Math.max(probFor(p, 'Over') ?? 0, probFor(p, 'Under') ?? 0);
+      const rest = [...byEdge(others), ...others.filter((p) => !edgeOf(p)).sort((a, b) => likely(b) - likely(a))];
+      const weak = others.length && others.every(weakCat);
+      if (weak) h += `<div class="note">These are listed but not ranked as best bets. The app's past NHL ${esc(bestCat.toLowerCase())} picks got slightly worse prices than the closing line, so it doesn't call an edge on them.</div>`;
+      if (rest.length) h += `<h3>${weak ? 'Every line, most likely first' : mine.length ? 'Every other line' : 'Nothing clears your break-even yet. Every line:'}</h3>` + rows(rest.slice(0, 60), { showGame: true }) + (rest.length > 60 ? `<div class="small" style="margin:0 2px 8px">Showing 60 of ${rest.length}. Open a game for the rest.</div>` : '');
       const ow = nhlOneWay(bestCat); if (ow) h += `<h3>Save milestones</h3>${ow}`;
       if (!mine.length && !rest.length && !ow) h += '<div class="warncard"><b>Not posted yet</b><div class="small">Check back closer to game time. Goalie lines go up once DraftKings expects a starter.</div></div>';
     }

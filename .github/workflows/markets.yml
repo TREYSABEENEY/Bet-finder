@@ -1,3 +1,4 @@
+# Diagnostic: runs scripts/probe.mjs (read-only checks of the public feeds and the published data). Start it by hand.
 name: Market check
 on: workflow_dispatch
 jobs:
@@ -8,7 +9,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - uses: actions/cache/restore@v4
-        with: { path: data, key: betdata-none, restore-keys: betdata- }
-      - run: node scripts/fetch.mjs 2>&1 | grep -iE "more bets|game picks|fail" || true
-      - run: node -e "const d=require('./site/data/latest.json');const ids=new Set(d.games.filter(g=>g.league==='NHL').map(g=>g.id));d.games=d.games.filter(g=>ids.has(g.id));d.props=d.props.filter(p=>p.league==='NHL');d.splits=[];d.odds={...d.odds,evs:[],arbs:[],screen:d.odds.screen.filter(x=>ids.has(x.gameId)),propScreen:[]};d.injuries=d.injuries.filter(i=>i.league==='NHL');const z=require('zlib').gzipSync(JSON.stringify(d)).toString('base64');for(const l of z.match(/.{1,8000}/g))console.log('B64 '+l)"
+      - run: node scripts/probe.mjs
